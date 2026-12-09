@@ -374,7 +374,7 @@ def _analyze(game, sport):
 @app.route("/api/ticket/generate")
 def generate_ticket():
     legs = int(request.args.get("legs", 3))
-    min_conf = float(request.args.get("min_confidence", 65))
+    min_conf = float(request.args.get("min_confidence", 55))
     sport_filter = request.args.get("sport", "all")
     picks = []
     checks = list(SPORTS.keys()) if sport_filter == "all" else [sport_filter] if sport_filter in SPORTS else list(SPORTS.keys())

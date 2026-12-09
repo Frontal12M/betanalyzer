@@ -150,6 +150,9 @@ async function generateTicket() {
   s.classList.remove("hidden");
   const t = data.ticket;
   currentTicketData = t; // Save for tracking
+  // Update ticket title with league name
+  const leagueNames = {all:"Todas las Ligas",nba:"NBA",nfl:"NFL",nhl:"NHL",laliga:"La Liga",premier:"Premier League",seriea:"Serie A",ligamx:"Liga MX",champions:"Champions League",bundesliga:"Bundesliga"};
+  document.querySelector(".ticket-title").textContent = `Ticket ${leagueNames[activeLeague]||activeLeague.toUpperCase()}`;
   items.innerHTML = t.picks.map(p => `<div class="ticket-item"><div><div class="ticket-match">${p.match}</div><div style="font-size:11px;color:var(--t3)">${p.sport.toUpperCase()} · ${p.probability}%</div></div><span class="ticket-pick">${p.pick.split(' ').slice(0,3).join(' ')}</span></div>`).join("");
   sum.innerHTML = `<div class="ticket-summary"><div><div class="ticket-summary-label">Odds combinadas</div><div style="font-size:14px;font-weight:700">${t.combined_odds}</div></div><div style="text-align:right"><div class="ticket-summary-label">Retorno x $100</div><div class="ticket-summary-val">$${t.potential_return_per_100}</div></div></div>`;
 }
