@@ -1,0 +1,150 @@
+const API_BASE = "";  // Same origin - Flask serves everything
+const LEAGUES = [
+  {key:"all",name:"Todos",live:true},{key:"nba",name:"NBA",live:true},{key:"nfl",name:"NFL",live:true},
+  {key:"nhl",name:"NHL",live:true},{key:"laliga",name:"La Liga"},{key:"premier",name:"Premier League"},
+  {key:"seriea",name:"Serie A"},{key:"ligamx",name:"Liga MX"},{key:"champions",name:"Champions"},
+];
+
+let activeLeague = "all";
+let allData = {live:[],upcoming:[],picks:[],ticket:null};
+
+// ESPN Logos
+const ESPN = {nba:"https://a.espncdn.com/i/teamlogos/nba/500/",nfl:"https://a.espncdn.com/i/teamlogos/nfl/500/",nhl:"https://a.espncdn.com/i/teamlogos/nhl/500/"};
+const LM = {
+  nba:{PHI:"phi",MEM:"mem",MIA:"mia",ATL:"atl",CHI:"chi",NYK:"ny",HOU:"hou",TOR:"tor",PHX:"phx",LAC:"lac",CLE:"cle",IND:"ind",BOS:"bos",CHA:"cha",DAL:"dal",ORL:"orl",GSW:"gs",UTA:"utah",POR:"por",MIN:"min",DEN:"den",OKC:"okc",LAL:"lal",SAS:"sa",MIL:"mil",BKN:"bkn",DET:"det",WAS:"wsh",NOP:"no",SAC:"sac"},
+  nfl:{LA:"lar",KC:"kc",DEN:"den",MIA:"mia",TEN:"ten",WAS:"wsh",TB:"tb",LAC:"lac",BUF:"buf",NE:"ne",MIN:"min",CAR:"car",SF:"sf",CHI:"chi",DET:"det",GB:"gb",SEA:"sea",DAL:"dal",PHI:"phi",NYG:"nyg",ARI:"ari",PIT:"pit",HOU:"hou",CLE:"cle",CIN:"cin",BAL:"bal",JAC:"jax",IND:"ind",ATL:"atl",NO:"no",NYJ:"nyj",LV:"lv"},
+  nhl:{WSH:"wsh",VAN:"van",DET:"det",CGY:"cgy",NYI:"nyi",FLA:"fla",NJ:"njd",SJ:"sj",EDM:"edm",BUF:"buf",BOS:"bos",COL:"col",SEA:"sea",DAL:"dal",ANA:"ana",MIN:"min",LA:"la",CHI:"chi",STL:"stl",PIT:"pit",TOR:"tor",NYR:"nyr",CAR:"car",CBJ:"cbj",WPG:"wpg",NSH:"nsh",TB:"tbl",OTT:"ott",MTL:"mtl",PHI:"phi",VGK:"vgk"},
+  laliga:{BAR:"83",RMA:"86",ATM:"1068",RSO:"89",ATH:"93",VIL:"102",SEV:"243",RBB:"244",RVC:"2922",OSA:"97",VCF:"94",GET:"9812",ESP:"88",DEP:"380",RCC:"85"},
+  premier:{LFC:"364",ARS:"359",MCI:"382",CFC:"363",TOT:"367",NEW:"361",BRI:"331",BRE:"337",BOU:"349",EVE:"368",AVL:"362",NFO:"393",FUL:"370",MUN:"360",CRY:"384",IPS:"373",SUN:"366",LEE:"357"},
+  seriea:{NAP:"114",INT:"110",JUV:"111",ACM:"103",LAZ:"105",ATA:"109",ROM:"104",FIO:"106",BFC:"107",TOR:"113"},
+};
+
+function logoUrl(sport, abbr) {
+  if (sport==="nba"||sport==="nfl"||sport==="nhl") {
+    const id = (LM[sport]||{})[abbr];
+    return id ? `${ESPN[sport]}${id}.png` : null;
+  }
+  if (["laliga","premier","seriea"].includes(sport)) {
+    const id = (LM[sport]||{})[abbr];
+    return id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${id}.png` : null;
+  }
+  return null;
+}
+
+function logoHtml(sport, abbr, apiLogo) {
+  if (apiLogo) return `<div class="team-logo"><img src="${apiLogo}" alt="${abbr}" onerror="this.parentElement.textContent='${abbr}'"></div>`;
+  const url = logoUrl(sport, abbr);
+  if (url) return `<div class="team-logo"><img src="${url}" alt="${abbr}" onerror="this.parentElement.textContent='${abbr}'"></div>`;
+  return `<div class="team-logo">${abbr}</div>`;
+}
+
+// API
+async function api(endpoint) {
+  try {
+    const r = await fetch(`${API_BASE}${endpoint}`, {signal: AbortSignal.timeout(20000)});
+    if (!r.ok) throw new Error(`${r.status}`);
+    return await r.json();
+  } catch(e) { console.warn(`API ${endpoint}: ${e.message}`); return null; }
+}
+
+// Tabs
+function renderTabs() {
+  document.getElementById("league-tabs").innerHTML = LEAGUES.map(l =>
+    `<div class="league-tab ${l.key===activeLeague?'active':''}" onclick="switchLeague('${l.key}')">${l.name}${l.live?'<span class="tab-live"></span>':''}</div>`
+  ).join("");
+}
+function switchLeague(k) { activeLeague=k; renderTabs(); renderAll(); }
+
+// Live
+function renderLive() {
+  const s = document.getElementById("section-live"), g = document.getElementById("live-games"), c = document.getElementById("live-count");
+  const f = activeLeague==="all" ? allData.live : allData.live.filter(x=>x.sport===activeLeague);
+  if (!f.length) { s.classList.add("hidden"); return; }
+  s.classList.remove("hidden"); c.textContent = f.length;
+  g.innerHTML = f.map(x => {
+    const ht = x.period==="HT"||x.period==="INT";
+    const st = ht ? (x.period==="HT"?"MEDIO TIEMPO":"INTERMEDIO") : `${x.period} ${x.clock}`;
+    const sc = ht ? "st-ht" : "st-live";
+    return `<div class="card live"><div class="card-meta"><span class="card-league">${x.sport.toUpperCase()}${x.league?' - '+x.league:''}</span><span class="card-status ${sc}">${!ht?'<span class="live-dot"></span> ':''}${st}</span></div><div class="matchup"><div class="team">${logoHtml(x.sport,x.home,x.homeLogo)}<div class="team-name">${x.homeFull||x.home}</div></div><div class="score"><span class="score-num">${x.homeScore}</span><span class="score-sep">-</span><span class="score-num">${x.awayScore}</span></div><div class="team">${logoHtml(x.sport,x.away,x.awayLogo)}<div class="team-name">${x.awayFull||x.away}</div></div></div></div>`;
+  }).join("");
+}
+
+// Upcoming
+function renderUpcoming() {
+  const s = document.getElementById("section-upcoming"), el = document.getElementById("upcoming-games"), c = document.getElementById("upcoming-count");
+  const f = activeLeague==="all" ? allData.upcoming : allData.upcoming.filter(x=>x.sport===activeLeague);
+  if (!f.length) { s.classList.add("hidden"); return; }
+  s.classList.remove("hidden"); c.textContent = f.length+" partidos";
+  el.innerHTML = f.map(g => {
+    const ho = g.odds?.home, ao = g.odds?.away, dr = g.odds?.draw;
+    let prob = "", odds = "";
+    if (ho && ao) {
+      const hp = Math.round((1/Math.abs(ho>0?(ho/100+1):(100/Math.abs(ho)+1)))*100);
+      const hpx = ho>0?ho:Math.round(10000/Math.abs(ho));
+      prob = `<div class="prob-wrap"><div class="prob-labels"><span style="color:var(--blue)">${hp}%</span>${dr?`<span style="color:var(--t3)">E</span>`:''}<span style="color:var(--purple)">${100-hp-(dr?10:0)}%</span></div><div class="prob-bar"><div class="pb-h" style="width:${hp}%"></div>${dr?'<div class="pb-d" style="width:10%"></div>':''}<div class="pb-a" style="width:${100-hp-(dr?10:0)}%"></div></div></div>`;
+      const hc = ho>0?"pos":"neg", ac = ao>0?"pos":"neg";
+      odds = `<div class="odds-row"><div class="odds-chip"><div class="odds-label">Local</div><div class="odds-val ${hc}">${ho>0?'+':''}${ho}</div></div>${dr?`<div class="odds-chip"><div class="odds-label">Empate</div><div class="odds-val">${dr>0?'+':''}${dr}</div></div>`:''}<div class="odds-chip"><div class="odds-label">Visita</div><div class="odds-val ${ac}">${ao>0?'+':''}${ao}</div></div></div>`;
+    }
+    const time = g.start_time ? new Date(g.start_time).toLocaleDateString('es-MX',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : '';
+    return `<div class="card"><div class="card-meta"><span class="card-league">${g.sport?.toUpperCase()||''}</span><span class="card-status st-up">${time}</span></div><div class="matchup"><div class="team">${logoHtml(g.sport||'',g.home?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.home||''}</div></div><span class="vs">vs</span><div class="team">${logoHtml(g.sport||'',g.away?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.away||''}</div></div></div>${prob}${odds}</div>`;
+  }).join("");
+}
+
+// Analysis
+function renderAnalysis() {
+  const s = document.getElementById("section-analysis"), el = document.getElementById("analysis-cards");
+  const f = activeLeague==="all" ? allData.picks : allData.picks.filter(x=>x.sport===activeLeague);
+  if (!f.length) { s.classList.add("hidden"); return; }
+  s.classList.remove("hidden");
+  el.innerHTML = f.map(p => `
+    <div class="analysis-card">
+      <div class="analysis-top"><div><div class="analysis-match">${p.match}</div><div class="analysis-sport">${p.sport.toUpperCase()}</div></div><span class="conf conf-${p.confidence}">${p.confidence_score}%</span></div>
+      <div class="pick-row"><span class="pick-badge">PICK</span><span class="pick-val">${p.pick}</span></div>
+      <div class="analysis-details"><div><span class="detail-label">Prob: </span><span class="detail-val">${p.probability}%</span></div><div><span class="detail-label">Odds: </span><span class="detail-val">${p.odds_decimal}</span></div><div><span class="detail-label">Confianza: </span><span class="detail-val" style="color:var(${p.confidence==='alta'?'--green':'--yellow'})">${p.confidence}</span></div></div>
+    </div>
+  `).join("");
+}
+
+// Ticket
+async function generateTicket() {
+  const legs = document.getElementById("ticket-legs").value;
+  const data = await api(`/api/ticket/generate?legs=${legs}`);
+  const s = document.getElementById("section-ticket"), items = document.getElementById("ticket-items"), sum = document.getElementById("ticket-summary");
+  if (!data?.ticket?.picks?.length) { s.classList.add("hidden"); return; }
+  s.classList.remove("hidden");
+  const t = data.ticket;
+  items.innerHTML = t.picks.map(p => `<div class="ticket-item"><div><div class="ticket-match">${p.match}</div><div style="font-size:11px;color:var(--t3)">${p.sport.toUpperCase()} · ${p.probability}%</div></div><span class="ticket-pick">${p.pick.split(' ').slice(0,3).join(' ')}</span></div>`).join("");
+  sum.innerHTML = `<div class="ticket-summary"><div><div class="ticket-summary-label">Odds combinadas</div><div style="font-size:14px;font-weight:700">${t.combined_odds}</div></div><div style="text-align:right"><div class="ticket-summary-label">Retorno x $100</div><div class="ticket-summary-val">$${t.potential_return_per_100}</div></div></div>`;
+}
+
+function renderAll() { renderLive(); renderUpcoming(); renderAnalysis(); }
+
+// Clock
+function updateClock() {
+  const el = document.getElementById("clock");
+  if (el) el.textContent = new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true,timeZone:'America/Mexico_City'}) + ' CST';
+}
+
+// Refresh
+async function refreshAll() {
+  const ld = document.getElementById("loading");
+  ld.classList.remove("hidden");
+  const [live, upcoming, picks] = await Promise.all([api("/api/live/all"), api("/api/odds/all"), api("/api/analysis/all")]);
+  allData.live = live?.games || [];
+  allData.upcoming = upcoming?.games || [];
+  allData.picks = picks?.picks || [];
+  ld.classList.add("hidden");
+  renderAll();
+  generateTicket();
+}
+
+// Auto-refresh every 30s
+setInterval(async () => {
+  const live = await api("/api/live/all");
+  if (live?.games) { allData.live = live.games; renderLive(); }
+}, 30000);
+
+// Init
+document.addEventListener("DOMContentLoaded", () => {
+  renderTabs(); updateClock(); setInterval(updateClock, 1000); refreshAll();
+});

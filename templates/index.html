@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BetAnalyzer Pro - Analisis de Apuestas en Vivo</title>
+<meta name="description" content="Analisis de apuestas deportivas en tiempo real">
+<link rel="stylesheet" href="/static/css/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<header class="header">
+  <div class="header-inner">
+    <div class="logo">
+      <div class="logo-icon">BA</div>
+      <span class="logo-text">BetAnalyzer Pro</span>
+      <span class="logo-badge">LIVE</span>
+    </div>
+    <div class="header-right">
+      <span class="live-indicator"><span class="live-dot"></span> EN VIVO</span>
+      <span id="clock"></span>
+      <button class="btn-refresh" onclick="refreshAll()">Actualizar</button>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs-wrap">
+  <div class="league-tabs" id="league-tabs"></div>
+</nav>
+
+<main class="container">
+  <div id="loading" class="loading"><div class="spinner"></div><p>Cargando datos...</p></div>
+
+  <section id="section-live" class="hidden">
+    <div class="section-head">
+      <h2>Partidos en Vivo</h2>
+      <span class="badge badge-red"><span class="live-dot"></span> <span id="live-count">0</span> en vivo</span>
+    </div>
+    <div class="grid" id="live-games"></div>
+  </section>
+
+  <div class="two-col">
+    <div>
+      <section id="section-analysis" class="hidden">
+        <div class="section-head">
+          <h2>Analisis y Picks</h2>
+          <span class="badge badge-green">IA</span>
+        </div>
+        <div id="analysis-cards"></div>
+      </section>
+
+      <section id="section-ticket" class="hidden">
+        <div class="ticket-box">
+          <div class="ticket-head">
+            <h2 class="ticket-title">Ticket Sugerido</h2>
+            <select id="ticket-legs" onchange="generateTicket()">
+              <option value="2">2 patas</option>
+              <option value="3" selected>3 patas</option>
+              <option value="4">4 patas</option>
+              <option value="5">5 patas</option>
+            </select>
+          </div>
+          <div id="ticket-items"></div>
+          <div id="ticket-summary"></div>
+          <p class="disclaimer">Basado en analisis estadistico. Apuesta responsablemente.</p>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <section id="section-upcoming" class="hidden">
+        <div class="section-head">
+          <h2>Proximos con Odds</h2>
+          <span class="badge badge-blue" id="upcoming-count">0</span>
+        </div>
+        <div id="upcoming-games"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer class="footer">
+  <p>BetAnalyzer Pro &copy; 2026 - Analisis estadistico de apuestas deportivas</p>
+  <p>Apuesta responsablemente. Nunca apuestes mas de lo que puedas permitirte perder.</p>
+</footer>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
