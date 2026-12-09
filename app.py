@@ -143,7 +143,7 @@ def get_all_odds():
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "american"}, timeout=10)
             if resp.status_code == 200:
                 for g in resp.json():
-                    all_games.append({"sport":sk,"home":g.get("home_team"),"away":g.get("away_team"),"start_time":g.get("commence_time"),"odds":_best_odds(g)})
+                    all_games.append({"id":g.get("id"),"sport":sk,"home":g.get("home_team"),"away":g.get("away_team"),"start_time":g.get("commence_time"),"odds":_best_odds(g)})
         except: continue
     result = {"games": all_games, "count": len(all_games)}
     set_cache(cache_key, result)
@@ -224,6 +224,96 @@ def get_football_standings(league):
         return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
+# =============================================================
+# MATCH DETAIL - All markets for one game
+# =============================================================
+@app.route("/api/match/<sport>/<match_id>")
+def get_match_detail(sport, match_id):
+    if sport not in SPORTS:
+        return jsonify({"error": "Deporte no soportado"}), 400
+    cache_key = f"match_{sport}_{match_id}"
+    cached = get_cached(cache_key, CACHE_TTL_ODDS)
+    if cached: return jsonify(cached)
+    try:
+        # Get all available markets
+        all_markets = "h2h,spreads,totals"
+        resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/odds",
+            params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": all_markets, "oddsFormat": "american", "eventIds": match_id}, timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        if not data:
+            return jsonify({"error": "Partido no encontrado"}), 404
+
+        game = data[0]
+        # Process all bookmakers and markets
+        h2h_odds = []
+        totals_odds = []
+        spreads_odds = []
+
+        for bk in game.get("bookmakers", []):
+            bk_name = bk.get("title")
+            for market in bk.get("markets", []):
+                key = market.get("key")
+                outcomes = market.get("outcomes", [])
+                if key == "h2h":
+                    entry = {"bookmaker": bk_name}
+                    for o in outcomes:
+                        if o["name"] == game["home_team"]: entry["home"] = o["price"]
+                        elif o["name"] == game["away_team"]: entry["away"] = o["price"]
+                        elif o["name"] == "Draw": entry["draw"] = o.get("price")
+                    h2h_odds.append(entry)
+                elif key == "totals":
+                    for o in outcomes:
+                        totals_odds.append({"bookmaker": bk_name, "type": o["name"], "line": o.get("point"), "price": o["price"]})
+                elif key == "spreads":
+                    for o in outcomes:
+                        team = "home" if o["name"] == game["home_team"] else "away"
+                        spreads_odds.append({"bookmaker": bk_name, "team": team, "team_name": o["name"], "line": o.get("point"), "price": o["price"]})
+
+        # Calculate implied probabilities
+        home_probs, away_probs, draw_probs = [], [], []
+        for h in h2h_odds:
+            if h.get("home"): home_probs.append(_american_to_prob(h["home"]))
+            if h.get("away"): away_probs.append(_american_to_prob(h["away"]))
+            if h.get("draw"): draw_probs.append(_american_to_prob(h["draw"]))
+
+        avg_home = round(sum(home_probs)/len(home_probs), 1) if home_probs else 0
+        avg_away = round(sum(away_probs)/len(away_probs), 1) if away_probs else 0
+        avg_draw = round(sum(draw_probs)/len(draw_probs), 1) if draw_probs else 0
+
+        # Best odds
+        best_home = max([h.get("home",0) for h in h2h_odds if h.get("home")], default=0)
+        best_away = max([h.get("away",0) for h in h2h_odds if h.get("away")], default=0)
+        best_draw = max([h.get("draw",0) for h in h2h_odds if h.get("draw")], default=0)
+
+        # Pick recommendation
+        probs = {"home": avg_home, "away": avg_away, "draw": avg_draw}
+        best_pick = max(probs, key=probs.get)
+        pick_name = game["home_team"] if best_pick == "home" else game["away_team"] if best_pick == "away" else "Empate"
+
+        result = {
+            "id": match_id,
+            "sport": sport,
+            "home": game["home_team"],
+            "away": game["away_team"],
+            "start_time": game.get("commence_time"),
+            "probabilities": {"home": avg_home, "away": avg_away, "draw": avg_draw},
+            "best_odds": {"home": best_home, "away": best_away, "draw": best_draw},
+            "h2h": h2h_odds,
+            "totals": totals_odds,
+            "spreads": spreads_odds,
+            "pick": {"team": pick_name, "type": best_pick, "probability": probs[best_pick]},
+            "bookmakers_count": len(game.get("bookmakers", [])),
+        }
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+def _american_to_prob(odds):
+    if odds > 0: return round(100 / (odds + 100) * 100, 1)
+    else: return round(abs(odds) / (abs(odds) + 100) * 100, 1)
 
 # =============================================================
 # ANALYSIS & TICKETS

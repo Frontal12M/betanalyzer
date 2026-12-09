@@ -86,7 +86,8 @@ function renderUpcoming() {
       odds = `<div class="odds-row"><div class="odds-chip"><div class="odds-label">Local</div><div class="odds-val ${hc}">${ho>0?'+':''}${ho}</div></div>${dr?`<div class="odds-chip"><div class="odds-label">Empate</div><div class="odds-val">${dr>0?'+':''}${dr}</div></div>`:''}<div class="odds-chip"><div class="odds-label">Visita</div><div class="odds-val ${ac}">${ao>0?'+':''}${ao}</div></div></div>`;
     }
     const time = g.start_time ? new Date(g.start_time).toLocaleDateString('es-MX',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : '';
-    return `<div class="card"><div class="card-meta"><span class="card-league">${g.sport?.toUpperCase()||''}</span><span class="card-status st-up">${time}</span></div><div class="matchup"><div class="team">${logoHtml(g.sport||'',g.home?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.home||''}</div></div><span class="vs">vs</span><div class="team">${logoHtml(g.sport||'',g.away?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.away||''}</div></div></div>${prob}${odds}</div>`;
+    const clickAttr = g.id ? `onclick="showMatchDetail('${g.sport}','${g.id}')" style="cursor:pointer"` : '';
+    return `<div class="card" ${clickAttr}><div class="card-meta"><span class="card-league">${g.sport?.toUpperCase()||''}</span><span class="card-status st-up">${time}</span></div><div class="matchup"><div class="team">${logoHtml(g.sport||'',g.home?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.home||''}</div></div><span class="vs">vs</span><div class="team">${logoHtml(g.sport||'',g.away?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.away||''}</div></div></div>${prob}${odds}${g.id?'<div style="text-align:center;font-size:11px;color:var(--blue);margin-top:8px">Click para ver detalle completo</div>':''}</div>`;
   }).join("");
 }
 
@@ -136,6 +137,102 @@ async function refreshAll() {
   ld.classList.add("hidden");
   renderAll();
   generateTicket();
+}
+
+// =============================================================
+// MATCH DETAIL MODAL
+// =============================================================
+async function showMatchDetail(sport, matchId) {
+  // Create modal if not exists
+  let modal = document.getElementById("match-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "match-modal";
+    modal.innerHTML = `<div class="modal-overlay" onclick="closeModal()"></div><div class="modal-content" id="modal-body"></div>`;
+    document.body.appendChild(modal);
+  }
+  modal.style.display = "flex";
+  const body = document.getElementById("modal-body");
+  body.innerHTML = '<div class="loading"><div class="spinner"></div><p>Cargando mercados...</p></div>';
+
+  const data = await api(`/api/match/${sport}/${matchId}`);
+  if (!data || data.error) {
+    body.innerHTML = `<div style="padding:30px;text-align:center"><p>No se pudo cargar el detalle</p><button class="btn-refresh" onclick="closeModal()">Cerrar</button></div>`;
+    return;
+  }
+
+  const d = data;
+  const fmtOdds = (v) => v > 0 ? `<span class="pos">+${v}</span>` : `<span class="neg">${v}</span>`;
+
+  // H2H table
+  let h2hHtml = d.h2h.map(h => `<tr><td>${h.bookmaker}</td><td>${h.home?fmtOdds(h.home):'-'}</td><td>${h.draw?fmtOdds(h.draw):'-'}</td><td>${h.away?fmtOdds(h.away):'-'}</td></tr>`).join("");
+
+  // Totals
+  let totalsHtml = "";
+  const totalsGrouped = {};
+  d.totals.forEach(t => {
+    const k = `${t.line}`;
+    if (!totalsGrouped[k]) totalsGrouped[k] = {};
+    totalsGrouped[k][t.type] = totalsGrouped[k][t.type] || [];
+    totalsGrouped[k][t.type].push({bk: t.bookmaker, price: t.price});
+  });
+  Object.keys(totalsGrouped).sort((a,b)=>parseFloat(a)-parseFloat(b)).forEach(line => {
+    const g = totalsGrouped[line];
+    const overBest = g.Over ? g.Over.reduce((best,o) => o.price > best.price ? o : best, g.Over[0]) : null;
+    const underBest = g.Under ? g.Under.reduce((best,o) => o.price > best.price ? o : best, g.Under[0]) : null;
+    totalsHtml += `<div class="market-row"><span class="market-line">Goles ${line}</span><div class="market-opts"><div class="market-opt">Over ${overBest?fmtOdds(overBest.price):'-'}<div class="market-bk">${overBest?overBest.bk:''}</div></div><div class="market-opt">Under ${underBest?fmtOdds(underBest.price):'-'}<div class="market-bk">${underBest?underBest.bk:''}</div></div></div></div>`;
+  });
+
+  // Spreads
+  let spreadsHtml = "";
+  const spreadsGrouped = {};
+  d.spreads.forEach(s => {
+    const k = Math.abs(s.line);
+    if (!spreadsGrouped[k]) spreadsGrouped[k] = [];
+    spreadsGrouped[k].push(s);
+  });
+  Object.keys(spreadsGrouped).forEach(line => {
+    const g = spreadsGrouped[line];
+    const home = g.filter(x=>x.team==="home");
+    const away = g.filter(x=>x.team==="away");
+    const hBest = home.length ? home.reduce((b,o)=>o.price>b.price?o:b, home[0]) : null;
+    const aBest = away.length ? away.reduce((b,o)=>o.price>b.price?o:b, away[0]) : null;
+    spreadsHtml += `<div class="market-row"><span class="market-line">Handicap ±${line}</span><div class="market-opts"><div class="market-opt">${hBest?hBest.team_name:d.home} ${hBest?fmtOdds(hBest.price):'-'}<div class="market-bk">${hBest?hBest.bookmaker:''}</div></div><div class="market-opt">${aBest?aBest.team_name:d.away} ${aBest?fmtOdds(aBest.price):'-'}<div class="market-bk">${aBest?aBest.bookmaker:''}</div></div></div></div>`;
+  });
+
+  body.innerHTML = `
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-header">
+      <div class="modal-sport">${sport.toUpperCase()}</div>
+      <div class="modal-teams">${d.home} vs ${d.away}</div>
+      <div class="modal-time">${d.start_time ? new Date(d.start_time).toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : ''}</div>
+    </div>
+
+    <div class="modal-pick">
+      <span class="pick-badge">PICK RECOMENDADO</span>
+      <span class="pick-val">${d.pick.team} (${d.pick.probability}%)</span>
+    </div>
+
+    <div class="modal-probs">
+      <div class="modal-prob-item"><div class="modal-prob-val" style="color:var(--blue)">${d.probabilities.home}%</div><div class="modal-prob-label">${d.home}</div></div>
+      <div class="modal-prob-item"><div class="modal-prob-val" style="color:var(--t3)">${d.probabilities.draw}%</div><div class="modal-prob-label">Empate</div></div>
+      <div class="modal-prob-item"><div class="modal-prob-val" style="color:var(--purple)">${d.probabilities.away}%</div><div class="modal-prob-label">${d.away}</div></div>
+    </div>
+
+    <div class="modal-section">
+      <h3>Momios 1X2 (${d.bookmakers_count} casas)</h3>
+      <table class="modal-table"><thead><tr><th>Casa</th><th>${d.home}</th><th>Empate</th><th>${d.away}</th></tr></thead><tbody>${h2hHtml}</tbody></table>
+      <div class="best-odds">Mejor: ${d.home} ${fmtOdds(d.best_odds.home)} · Empate ${fmtOdds(d.best_odds.draw)} · ${d.away} ${fmtOdds(d.best_odds.away)}</div>
+    </div>
+
+    ${totalsHtml ? `<div class="modal-section"><h3>Over/Under (Goles Totales)</h3>${totalsHtml}</div>` : ''}
+    ${spreadsHtml ? `<div class="modal-section"><h3>Handicap (Spreads)</h3>${spreadsHtml}</div>` : ''}
+  `;
+}
+
+function closeModal() {
+  const m = document.getElementById("match-modal");
+  if (m) m.style.display = "none";
 }
 
 // Auto-refresh every 30s
