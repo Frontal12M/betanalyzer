@@ -2,11 +2,28 @@ from flask import Flask, jsonify, request, render_template
 from flask_cors import CORS
 import requests
 import time
+import json
+import os
 from datetime import datetime, timezone
 from config import *
 
 app = Flask(__name__)
 CORS(app)
+
+# =============================================================
+# TICKET TRACKING DATABASE (JSON file)
+# =============================================================
+TICKETS_FILE = os.path.join(os.path.dirname(__file__), "tickets.json")
+
+def load_tickets():
+    if os.path.exists(TICKETS_FILE):
+        with open(TICKETS_FILE, "r") as f:
+            return json.load(f)
+    return {"budget": 100, "tickets": [], "stats": {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0}}
+
+def save_tickets(data):
+    with open(TICKETS_FILE, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
 
 # =============================================================
 # CACHE
@@ -376,9 +393,77 @@ def generate_ticket():
     for p in sel: combined *= p["odds_decimal"]
     return jsonify({"ticket":{"type":"parlay","legs":len(sel),"picks":sel,"combined_odds":round(combined,2),"potential_return_per_100":round(combined*100,2)},"generated_at":datetime.now(timezone.utc).isoformat()})
 
+# =============================================================
+# TICKET TRACKING
+# =============================================================
+@app.route("/api/tickets", methods=["GET"])
+def get_tickets():
+    data = load_tickets()
+    # Recalculate stats
+    stats = {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0}
+    for t in data["tickets"]:
+        stats["total_bet"] += t.get("amount", 0)
+        if t["status"] == "won":
+            stats["wins"] += 1
+            stats["total_won"] += t.get("payout", 0)
+        elif t["status"] == "lost":
+            stats["losses"] += 1
+        else:
+            stats["pending"] += 1
+    data["stats"] = stats
+    profit = stats["total_won"] - stats["total_bet"]
+    total_decided = stats["wins"] + stats["losses"]
+    data["stats"]["profit"] = round(profit, 2)
+    data["stats"]["roi"] = round((profit / stats["total_bet"]) * 100, 1) if stats["total_bet"] > 0 else 0
+    data["stats"]["win_rate"] = round((stats["wins"] / total_decided) * 100, 1) if total_decided > 0 else 0
+    return jsonify(data)
+
+@app.route("/api/tickets/save", methods=["POST"])
+def save_ticket():
+    data = load_tickets()
+    ticket = request.json
+    ticket["id"] = len(data["tickets"]) + 1
+    ticket["created_at"] = datetime.now(timezone.utc).isoformat()
+    ticket["status"] = "pending"  # pending, won, lost
+    ticket["payout"] = 0
+    if "amount" not in ticket:
+        ticket["amount"] = 100
+    data["tickets"].append(ticket)
+    save_tickets(data)
+    return jsonify({"success": True, "ticket_id": ticket["id"], "message": f"Ticket #{ticket['id']} guardado"})
+
+@app.route("/api/tickets/<int:ticket_id>/result", methods=["POST"])
+def update_ticket_result(ticket_id):
+    data = load_tickets()
+    for t in data["tickets"]:
+        if t["id"] == ticket_id:
+            result = request.json
+            t["status"] = result.get("status", "lost")  # won or lost
+            if t["status"] == "won":
+                t["payout"] = round(t["amount"] * t.get("combined_odds", 1), 2)
+            else:
+                t["payout"] = 0
+            save_tickets(data)
+            return jsonify({"success": True, "ticket": t})
+    return jsonify({"error": "Ticket no encontrado"}), 404
+
+@app.route("/api/tickets/<int:ticket_id>/delete", methods=["POST"])
+def delete_ticket(ticket_id):
+    data = load_tickets()
+    data["tickets"] = [t for t in data["tickets"] if t["id"] != ticket_id]
+    save_tickets(data)
+    return jsonify({"success": True})
+
+@app.route("/api/tickets/budget", methods=["POST"])
+def update_budget():
+    data = load_tickets()
+    data["budget"] = request.json.get("budget", 100)
+    save_tickets(data)
+    return jsonify({"success": True, "budget": data["budget"]})
+
 @app.route("/api/health")
 def health():
-    return jsonify({"status":"ok","version":"3.0.0","name":"BetAnalyzer Pro API"})
+    return jsonify({"status":"ok","version":"4.0.0","name":"BetAnalyzer Pro API"})
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=PORT, debug=True)

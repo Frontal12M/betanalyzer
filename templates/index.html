@@ -54,17 +54,29 @@
         <div class="ticket-box">
           <div class="ticket-head">
             <h2 class="ticket-title">Ticket Sugerido</h2>
-            <select id="ticket-legs" onchange="generateTicket()">
-              <option value="2">2 patas</option>
-              <option value="3" selected>3 patas</option>
-              <option value="4">4 patas</option>
-              <option value="5">5 patas</option>
-            </select>
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="ticket-legs" onchange="generateTicket()">
+                <option value="2">2 patas</option>
+                <option value="3" selected>3 patas</option>
+                <option value="4">4 patas</option>
+                <option value="5">5 patas</option>
+              </select>
+              <button class="btn-save-ticket" onclick="saveCurrentTicket()">Guardar Ticket</button>
+            </div>
           </div>
           <div id="ticket-items"></div>
           <div id="ticket-summary"></div>
           <p class="disclaimer">Basado en analisis estadistico. Apuesta responsablemente.</p>
         </div>
+      </section>
+
+      <section id="section-history">
+        <div class="section-head">
+          <h2>Historial de Tickets</h2>
+          <span class="badge badge-blue" id="history-count">0</span>
+        </div>
+        <div id="ticket-stats"></div>
+        <div id="ticket-history"></div>
       </section>
     </div>
 

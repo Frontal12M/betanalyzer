@@ -149,6 +149,7 @@ async function generateTicket() {
   if (!data?.ticket?.picks?.length) { s.classList.add("hidden"); return; }
   s.classList.remove("hidden");
   const t = data.ticket;
+  currentTicketData = t; // Save for tracking
   items.innerHTML = t.picks.map(p => `<div class="ticket-item"><div><div class="ticket-match">${p.match}</div><div style="font-size:11px;color:var(--t3)">${p.sport.toUpperCase()} · ${p.probability}%</div></div><span class="ticket-pick">${p.pick.split(' ').slice(0,3).join(' ')}</span></div>`).join("");
   sum.innerHTML = `<div class="ticket-summary"><div><div class="ticket-summary-label">Odds combinadas</div><div style="font-size:14px;font-weight:700">${t.combined_odds}</div></div><div style="text-align:right"><div class="ticket-summary-label">Retorno x $100</div><div class="ticket-summary-val">$${t.potential_return_per_100}</div></div></div>`;
 }
@@ -270,6 +271,93 @@ function closeModal() {
   if (m) m.style.display = "none";
 }
 
+// =============================================================
+// TICKET TRACKING
+// =============================================================
+let currentTicketData = null;
+
+async function saveCurrentTicket() {
+  if (!currentTicketData?.picks?.length) { alert("No hay ticket para guardar"); return; }
+  const amount = prompt("Monto a apostar (MXN):", "100");
+  if (!amount) return;
+  const ticket = {
+    picks: currentTicketData.picks.map(p => ({match: p.match, pick: p.pick, sport: p.sport, probability: p.probability, odds: p.odds_decimal})),
+    combined_odds: currentTicketData.combined_odds,
+    amount: parseFloat(amount),
+    potential_return: round2(parseFloat(amount) * currentTicketData.combined_odds),
+    legs: currentTicketData.picks.length
+  };
+  const res = await api("/api/tickets/save", "POST", ticket);
+  if (res?.success) {
+    alert(`Ticket #${res.ticket_id} guardado. Apuesta: $${amount}`);
+    loadTicketHistory();
+  }
+}
+
+function round2(n) { return Math.round(n * 100) / 100; }
+
+async function loadTicketHistory() {
+  const data = await api("/api/tickets");
+  if (!data) return;
+  const el = document.getElementById("ticket-history");
+  const st = document.getElementById("ticket-stats");
+  const ct = document.getElementById("history-count");
+  ct.textContent = data.tickets.length;
+
+  // Stats
+  const s = data.stats;
+  const profitColor = s.profit >= 0 ? "var(--green)" : "var(--red)";
+  st.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-val">$${data.budget}</div><div class="stat-lbl">Presupuesto</div></div>
+      <div class="stat-card"><div class="stat-val" style="color:${profitColor}">${s.profit>=0?'+':''}$${s.profit}</div><div class="stat-lbl">Ganancia</div></div>
+      <div class="stat-card"><div class="stat-val">${s.win_rate}%</div><div class="stat-lbl">Win Rate</div></div>
+      <div class="stat-card"><div class="stat-val">${s.wins}/${s.wins+s.losses}</div><div class="stat-lbl">Ganados</div></div>
+      <div class="stat-card"><div class="stat-val" style="color:${s.roi>=0?'var(--green)':'var(--red)'}">${s.roi}%</div><div class="stat-lbl">ROI</div></div>
+      <div class="stat-card"><div class="stat-val">${s.pending}</div><div class="stat-lbl">Pendientes</div></div>
+    </div>`;
+
+  // Ticket list
+  if (!data.tickets.length) { el.innerHTML = '<p style="color:var(--t3);text-align:center;padding:20px">No hay tickets guardados. Genera uno y dale "Guardar Ticket".</p>'; return; }
+  el.innerHTML = data.tickets.slice().reverse().map(t => {
+    const statusCls = t.status === "won" ? "tk-won" : t.status === "lost" ? "tk-lost" : "tk-pending";
+    const statusTxt = t.status === "won" ? "GANADO" : t.status === "lost" ? "PERDIDO" : "PENDIENTE";
+    const date = new Date(t.created_at).toLocaleDateString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'});
+    const picks = (t.picks||[]).map(p => `<div class="tk-pick"><span>${p.match}</span><span class="tk-pick-val">${p.pick}</span></div>`).join("");
+    const buttons = t.status === "pending" ? `<div class="tk-actions"><button class="tk-btn tk-btn-won" onclick="markTicket(${t.id},'won')">Gane</button><button class="tk-btn tk-btn-lost" onclick="markTicket(${t.id},'lost')">Perdi</button><button class="tk-btn tk-btn-del" onclick="deleteTicket(${t.id})">Borrar</button></div>` : '';
+    return `<div class="tk-card ${statusCls}"><div class="tk-header"><span class="tk-id">#${t.id}</span><span class="tk-date">${date}</span><span class="tk-status">${statusTxt}</span></div>${picks}<div class="tk-footer"><span>Apuesta: $${t.amount}</span><span>Odds: ${t.combined_odds}</span><span>${t.status==='won'?'Ganancia: $'+t.payout:'Retorno: $'+t.potential_return}</span></div>${buttons}</div>`;
+  }).join("");
+}
+
+async function markTicket(id, status) {
+  const res = await apiPost(`/api/tickets/${id}/result`, {status});
+  if (res?.success) loadTicketHistory();
+}
+
+async function deleteTicket(id) {
+  if (!confirm("Borrar este ticket?")) return;
+  const res = await apiPost(`/api/tickets/${id}/delete`, {});
+  if (res?.success) loadTicketHistory();
+}
+
+async function apiPost(endpoint, body) {
+  try {
+    const r = await fetch(`${API_BASE}${endpoint}`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    return await r.json();
+  } catch(e) { console.warn(e); return null; }
+}
+
+// Override api to support POST
+async function api(endpoint, method, body) {
+  try {
+    const opts = {signal: AbortSignal.timeout(20000)};
+    if (method === "POST") { opts.method = "POST"; opts.headers = {"Content-Type":"application/json"}; opts.body = JSON.stringify(body); }
+    const r = await fetch(`${API_BASE}${endpoint}`, opts);
+    if (!r.ok) throw new Error(`${r.status}`);
+    return await r.json();
+  } catch(e) { console.warn(`API ${endpoint}: ${e.message}`); return null; }
+}
+
 // Auto-refresh every 30s
 setInterval(async () => {
   const live = await api("/api/live/all");
@@ -278,5 +366,5 @@ setInterval(async () => {
 
 // Init
 document.addEventListener("DOMContentLoaded", () => {
-  renderTabs(); updateClock(); setInterval(updateClock, 1000); refreshAll();
+  renderTabs(); updateClock(); setInterval(updateClock, 1000); refreshAll(); loadTicketHistory();
 });
