@@ -53,7 +53,7 @@ function renderTabs() {
     `<div class="league-tab ${l.key===activeLeague?'active':''}" onclick="switchLeague('${l.key}')">${l.name}${l.live?'<span class="tab-live"></span>':''}</div>`
   ).join("");
 }
-function switchLeague(k) { activeLeague=k; renderTabs(); renderAll(); }
+function switchLeague(k) { activeLeague=k; renderTabs(); renderAll(); generateTicket(); }
 
 // Live
 function renderLive() {
@@ -97,19 +97,27 @@ function renderAnalysis() {
   const f = activeLeague==="all" ? allData.picks : allData.picks.filter(x=>x.sport===activeLeague);
   if (!f.length) { s.classList.add("hidden"); return; }
   s.classList.remove("hidden");
-  el.innerHTML = f.map(p => `
+  el.innerHTML = f.map(p => {
+    // Find matching upcoming game to get its ID for detail modal
+    const matchGame = allData.upcoming.find(u => u.home === p.home && u.away === p.away);
+    const detailBtn = matchGame?.id ? `<button class="btn-detail" onclick="event.stopPropagation();showMatchDetail('${p.sport}','${matchGame.id}')">Ver todos los momios</button>` : '';
+    const time = p.start_time ? new Date(p.start_time).toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : '';
+    return `
     <div class="analysis-card">
-      <div class="analysis-top"><div><div class="analysis-match">${p.match}</div><div class="analysis-sport">${p.sport.toUpperCase()}</div></div><span class="conf conf-${p.confidence}">${p.confidence_score}%</span></div>
-      <div class="pick-row"><span class="pick-badge">PICK</span><span class="pick-val">${p.pick}</span></div>
-      <div class="analysis-details"><div><span class="detail-label">Prob: </span><span class="detail-val">${p.probability}%</span></div><div><span class="detail-label">Odds: </span><span class="detail-val">${p.odds_decimal}</span></div><div><span class="detail-label">Confianza: </span><span class="detail-val" style="color:var(${p.confidence==='alta'?'--green':'--yellow'})">${p.confidence}</span></div></div>
+      <div class="analysis-top"><div><div class="analysis-match">${p.match}</div><div class="analysis-sport">${p.sport.toUpperCase()}${time?' · '+time:''}</div></div><span class="conf conf-${p.confidence}">${p.confidence_score}%</span></div>
+      <div class="analysis-probs"><div class="an-prob"><span class="an-prob-val" style="color:var(--blue)">${p.home_prob}%</span><span class="an-prob-lbl">${p.home?.split(' ').slice(-1)[0]||'Local'}</span></div><div class="an-prob"><span class="an-prob-val" style="color:var(--t3)">vs</span></div><div class="an-prob"><span class="an-prob-val" style="color:var(--purple)">${p.away_prob}%</span><span class="an-prob-lbl">${p.away?.split(' ').slice(-1)[0]||'Visita'}</span></div></div>
+      <div class="pick-row"><span class="pick-badge">PICK</span><span class="pick-val">${p.pick}</span><span class="pick-odds">@ ${p.odds_decimal}</span></div>
+      <div class="analysis-details"><div><span class="detail-label">Probabilidad: </span><span class="detail-val">${p.probability}%</span></div><div><span class="detail-label">Momio: </span><span class="detail-val">${p.odds_decimal}</span></div><div><span class="detail-label">Confianza: </span><span class="detail-val" style="color:var(${p.confidence==='alta'?'--green':p.confidence==='media'?'--yellow':'--red'})">${p.confidence.toUpperCase()}</span></div></div>
+      ${detailBtn}
     </div>
-  `).join("");
+  `;}).join("");
 }
 
 // Ticket
 async function generateTicket() {
   const legs = document.getElementById("ticket-legs").value;
-  const data = await api(`/api/ticket/generate?legs=${legs}`);
+  const sportParam = activeLeague === "all" ? "all" : activeLeague;
+  const data = await api(`/api/ticket/generate?legs=${legs}&sport=${sportParam}`);
   const s = document.getElementById("section-ticket"), items = document.getElementById("ticket-items"), sum = document.getElementById("ticket-summary");
   if (!data?.ticket?.picks?.length) { s.classList.add("hidden"); return; }
   s.classList.remove("hidden");

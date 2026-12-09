@@ -100,6 +100,15 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .footer{text-align:center;padding:32px 20px;color:var(--t3);font-size:11px;border-top:1px solid var(--border);margin-top:40px;line-height:1.8}
 .hidden{display:none!important}
 
+/* ANALYSIS ENHANCED */
+.analysis-probs{display:flex;justify-content:center;align-items:center;gap:16px;margin:8px 0}
+.an-prob{text-align:center}
+.an-prob-val{font-size:18px;font-weight:800;display:block}
+.an-prob-lbl{font-size:10px;color:var(--t3)}
+.pick-odds{font-size:13px;color:var(--green);font-weight:700;margin-left:auto}
+.btn-detail{width:100%;padding:8px;margin-top:8px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.2);border-radius:8px;color:var(--blue);font-size:12px;font-weight:600;cursor:pointer;transition:all .2s}
+.btn-detail:hover{background:rgba(59,130,246,.2)}
+
 /* MODAL */
 #match-modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;z-index:200;align-items:center;justify-content:center}
 .modal-overlay{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.7);backdrop-filter:blur(4px)}

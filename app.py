@@ -358,8 +358,10 @@ def _analyze(game, sport):
 def generate_ticket():
     legs = int(request.args.get("legs", 3))
     min_conf = float(request.args.get("min_confidence", 65))
+    sport_filter = request.args.get("sport", "all")
     picks = []
-    for sk in SPORTS:
+    checks = list(SPORTS.keys()) if sport_filter == "all" else [sport_filter] if sport_filter in SPORTS else list(SPORTS.keys())
+    for sk in checks:
         try:
             resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sk]}/odds",
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
