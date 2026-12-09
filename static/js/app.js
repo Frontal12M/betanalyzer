@@ -17,24 +17,46 @@ const LM = {
   laliga:{BAR:"83",RMA:"86",ATM:"1068",RSO:"89",ATH:"93",VIL:"102",SEV:"243",RBB:"244",RVC:"2922",OSA:"97",VCF:"94",GET:"9812",ESP:"88",DEP:"380",RCC:"85"},
   premier:{LFC:"364",ARS:"359",MCI:"382",CFC:"363",TOT:"367",NEW:"361",BRI:"331",BRE:"337",BOU:"349",EVE:"368",AVL:"362",NFO:"393",FUL:"370",MUN:"360",CRY:"384",IPS:"373",SUN:"366",LEE:"357"},
   seriea:{NAP:"114",INT:"110",JUV:"111",ACM:"103",LAZ:"105",ATA:"109",ROM:"104",FIO:"106",BFC:"107",TOR:"113"},
+  champions:{ARS:"359",LFC:"364",RMA:"86",ATM:"1068",BAR:"83",MCI:"382",BAY:"132",PSG:"160",JUV:"111",INT:"110",ACM:"103",BVB:"138",BEN:"294",POR:"37",PSV:"148",FEY:"143",CEL:"2672",SPO:"179",LEV:"131",LIL:"79",MON:"174",BRE:"337",VIL:"102",BOD:"175",LEN:"1082",DIN:"355",SHA:"660",SLO:"269",STU:"130",GIR:"2920",CLU:"280",RED:"5704",SAL:"13100",YB:"427",AST:"362",BOL:"107"},
 };
+
+// Name-to-logo lookup for analysis cards (full team names)
+const TEAM_LOGOS = {
+  "Arsenal":"359","Real Madrid":"86","Atletico Madrid":"1068","Atlético Madrid":"1068","Barcelona":"83","Liverpool":"364",
+  "Manchester City":"382","Bayern Munich":"132","Bayern München":"132","Paris Saint-Germain":"160","PSG":"160",
+  "Juventus":"111","Inter Milan":"110","AC Milan":"103","Borussia Dortmund":"138","Benfica":"294","Porto":"37",
+  "FC Porto":"37","PSV Eindhoven":"148","PSV":"148","Feyenoord":"143","Celtic":"2672","Sporting CP":"179",
+  "Bayer Leverkusen":"131","Lille":"79","Monaco":"174","Brest":"337","Villarreal":"102","Bode/Glimt":"175",
+  "RC Lens":"1082","Dinamo Zagreb":"355","Shakhtar Donetsk":"660","Slovan Bratislava":"269","Stuttgart":"130",
+  "Girona":"2920","Club Brugge":"280","Red Bull Salzburg":"13100","Young Boys":"427","Aston Villa":"362","Bologna":"107",
+  "Tottenham":"367","Chelsea":"363","Manchester United":"360","Newcastle":"361","Napoli":"114","Lazio":"105",
+  "Roma":"104","Fiorentina":"106","Atalanta":"109","Sevilla":"243","Real Betis":"244","Real Sociedad":"89",
+  "Athletic Bilbao":"93","Nottingham Forest":"393","Brighton":"331","Bournemouth":"349","Everton":"368",
+  "Fulham":"370","Crystal Palace":"384","West Ham":"2818","Wolves":"3891"
+};
+function teamLogoUrl(name) {
+  const id = TEAM_LOGOS[name];
+  return id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${id}.png` : null;
+}
 
 function logoUrl(sport, abbr) {
   if (sport==="nba"||sport==="nfl"||sport==="nhl") {
     const id = (LM[sport]||{})[abbr];
     return id ? `${ESPN[sport]}${id}.png` : null;
   }
-  if (["laliga","premier","seriea"].includes(sport)) {
+  if (["laliga","premier","seriea","champions","ligamx","bundesliga"].includes(sport)) {
     const id = (LM[sport]||{})[abbr];
     return id ? `https://a.espncdn.com/i/teamlogos/soccer/500/${id}.png` : null;
   }
   return null;
 }
 
-function logoHtml(sport, abbr, apiLogo) {
+function logoHtml(sport, abbr, apiLogo, fullName) {
   if (apiLogo) return `<div class="team-logo"><img src="${apiLogo}" alt="${abbr}" onerror="this.parentElement.textContent='${abbr}'"></div>`;
   const url = logoUrl(sport, abbr);
   if (url) return `<div class="team-logo"><img src="${url}" alt="${abbr}" onerror="this.parentElement.textContent='${abbr}'"></div>`;
+  // Try full name lookup for soccer teams
+  if (fullName) { const fnUrl = teamLogoUrl(fullName); if (fnUrl) return `<div class="team-logo"><img src="${fnUrl}" alt="${abbr}" onerror="this.parentElement.textContent='${abbr}'"></div>`; }
   return `<div class="team-logo">${abbr}</div>`;
 }
 
@@ -87,7 +109,7 @@ function renderUpcoming() {
     }
     const time = g.start_time ? new Date(g.start_time).toLocaleDateString('es-MX',{weekday:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : '';
     const clickAttr = g.id ? `onclick="showMatchDetail('${g.sport}','${g.id}')" style="cursor:pointer"` : '';
-    return `<div class="card" ${clickAttr}><div class="card-meta"><span class="card-league">${g.sport?.toUpperCase()||''}</span><span class="card-status st-up">${time}</span></div><div class="matchup"><div class="team">${logoHtml(g.sport||'',g.home?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.home||''}</div></div><span class="vs">vs</span><div class="team">${logoHtml(g.sport||'',g.away?.substring(0,3).toUpperCase()||'',null)}<div class="team-name">${g.away||''}</div></div></div>${prob}${odds}${g.id?'<div style="text-align:center;font-size:11px;color:var(--blue);margin-top:8px">Click para ver detalle completo</div>':''}</div>`;
+    return `<div class="card" ${clickAttr}><div class="card-meta"><span class="card-league">${g.sport?.toUpperCase()||''}</span><span class="card-status st-up">${time}</span></div><div class="matchup"><div class="team">${logoHtml(g.sport||'',g.home?.substring(0,3).toUpperCase()||'',null,g.home)}<div class="team-name">${g.home||''}</div></div><span class="vs">vs</span><div class="team">${logoHtml(g.sport||'',g.away?.substring(0,3).toUpperCase()||'',null,g.away)}<div class="team-name">${g.away||''}</div></div></div>${prob}${odds}${g.id?'<div style="text-align:center;font-size:11px;color:var(--blue);margin-top:8px">Click para ver detalle completo</div>':''}</div>`;
   }).join("");
 }
 
@@ -102,10 +124,15 @@ function renderAnalysis() {
     const matchGame = allData.upcoming.find(u => u.home === p.home && u.away === p.away);
     const detailBtn = matchGame?.id ? `<button class="btn-detail" onclick="event.stopPropagation();showMatchDetail('${p.sport}','${matchGame.id}')">Ver todos los momios</button>` : '';
     const time = p.start_time ? new Date(p.start_time).toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'America/Mexico_City'}) : '';
+    // Logos by full team name
+    const hLogo = teamLogoUrl(p.home);
+    const aLogo = teamLogoUrl(p.away);
+    const hImg = hLogo ? `<img src="${hLogo}" alt="${p.home}" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'">` : `<div class="team-logo">${p.home?.substring(0,3).toUpperCase()||''}</div>`;
+    const aImg = aLogo ? `<img src="${aLogo}" alt="${p.away}" style="width:36px;height:36px;object-fit:contain" onerror="this.style.display='none'">` : `<div class="team-logo">${p.away?.substring(0,3).toUpperCase()||''}</div>`;
     return `
     <div class="analysis-card">
       <div class="analysis-top"><div><div class="analysis-match">${p.match}</div><div class="analysis-sport">${p.sport.toUpperCase()}${time?' · '+time:''}</div></div><span class="conf conf-${p.confidence}">${p.confidence_score}%</span></div>
-      <div class="analysis-probs"><div class="an-prob"><span class="an-prob-val" style="color:var(--blue)">${p.home_prob}%</span><span class="an-prob-lbl">${p.home?.split(' ').slice(-1)[0]||'Local'}</span></div><div class="an-prob"><span class="an-prob-val" style="color:var(--t3)">vs</span></div><div class="an-prob"><span class="an-prob-val" style="color:var(--purple)">${p.away_prob}%</span><span class="an-prob-lbl">${p.away?.split(' ').slice(-1)[0]||'Visita'}</span></div></div>
+      <div class="analysis-probs"><div class="an-prob">${hImg}<span class="an-prob-val" style="color:var(--blue)">${p.home_prob}%</span><span class="an-prob-lbl">${p.home?.split(' ').slice(-1)[0]||'Local'}</span></div><div class="an-prob"><span class="an-prob-val" style="color:var(--t3)">vs</span></div><div class="an-prob">${aImg}<span class="an-prob-val" style="color:var(--purple)">${p.away_prob}%</span><span class="an-prob-lbl">${p.away?.split(' ').slice(-1)[0]||'Visita'}</span></div></div>
       <div class="pick-row"><span class="pick-badge">PICK</span><span class="pick-val">${p.pick}</span><span class="pick-odds">@ ${p.odds_decimal}</span></div>
       <div class="analysis-details"><div><span class="detail-label">Probabilidad: </span><span class="detail-val">${p.probability}%</span></div><div><span class="detail-label">Momio: </span><span class="detail-val">${p.odds_decimal}</span></div><div><span class="detail-label">Confianza: </span><span class="detail-val" style="color:var(${p.confidence==='alta'?'--green':p.confidence==='media'?'--yellow':'--red'})">${p.confidence.toUpperCase()}</span></div></div>
       ${detailBtn}
