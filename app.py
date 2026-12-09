@@ -154,13 +154,16 @@ def get_all_odds():
     cached = get_cached(cache_key, CACHE_TTL_ODDS)
     if cached: return jsonify(cached)
     all_games = []
+    now = datetime.now(timezone.utc).isoformat()
     for sk in SPORTS:
         try:
             resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sk]}/odds",
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "american"}, timeout=10)
             if resp.status_code == 200:
                 for g in resp.json():
-                    all_games.append({"id":g.get("id"),"sport":sk,"home":g.get("home_team"),"away":g.get("away_team"),"start_time":g.get("commence_time"),"odds":_best_odds(g)})
+                    start = g.get("commence_time", "")
+                    if start and start > now:  # Only future games
+                        all_games.append({"id":g.get("id"),"sport":sk,"home":g.get("home_team"),"away":g.get("away_team"),"start_time":start,"odds":_best_odds(g)})
         except: continue
     result = {"games": all_games, "count": len(all_games)}
     set_cache(cache_key, result)
@@ -536,12 +539,14 @@ def get_analysis(sport):
         return jsonify({"error": f"Deporte '{sport}' no soportado"}), 400
     checks = list(SPORTS.keys()) if sport == "all" else [sport]
     picks = []
+    now = datetime.now(timezone.utc).isoformat()
     for s in checks:
         try:
             resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[s]}/odds",
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
             if resp.status_code != 200: continue
             for g in resp.json():
+                if g.get("commence_time", "") <= now: continue  # Skip past games
                 a = _analyze(g, s)
                 if a: picks.append(a)
         except: continue
@@ -572,6 +577,7 @@ def generate_ticket():
     min_conf = float(request.args.get("min_confidence", 55))
     sport_filter = request.args.get("sport", "all")
     picks = []
+    now = datetime.now(timezone.utc).isoformat()
     checks = list(SPORTS.keys()) if sport_filter == "all" else [sport_filter] if sport_filter in SPORTS else list(SPORTS.keys())
     for sk in checks:
         try:
@@ -579,6 +585,7 @@ def generate_ticket():
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
             if resp.status_code != 200: continue
             for g in resp.json():
+                if g.get("commence_time", "") <= now: continue
                 a = _analyze(g, sk)
                 if a and a["confidence_score"] >= min_conf: picks.append(a)
         except: continue
