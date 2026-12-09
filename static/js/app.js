@@ -266,6 +266,58 @@ async function showMatchDetail(sport, matchId) {
 
     ${totalsHtml ? `<div class="modal-section"><h3>Over/Under (Goles Totales)</h3>${totalsHtml}</div>` : ''}
     ${spreadsHtml ? `<div class="modal-section"><h3>Handicap (Spreads)</h3>${spreadsHtml}</div>` : ''}
+
+    <div class="modal-section" id="team-stats-section">
+      <h3>Estadisticas de Equipos</h3>
+      <div class="loading"><div class="spinner"></div><p>Cargando estadisticas...</p></div>
+    </div>
+  `;
+
+  // Load team stats asynchronously
+  loadTeamStats(d.home, d.away);
+}
+
+async function loadTeamStats(home, away) {
+  const section = document.getElementById("team-stats-section");
+  const data = await api(`/api/match/stats/${encodeURIComponent(home)}/${encodeURIComponent(away)}`);
+  if (!data || data.error) {
+    section.innerHTML = `<h3>Estadisticas de Equipos</h3><p style="color:var(--t3);text-align:center;padding:10px">No disponible para este deporte</p>`;
+    return;
+  }
+  const h = data.home, a = data.away;
+  const formHtml = (form) => form.map(f => `<span class="form-${f.toLowerCase()}">${f}</span>`).join("");
+
+  // Stats comparison bars
+  const statRow = (label, hv, av, unit='') => {
+    const max = Math.max(hv, av, 1);
+    const hp = (hv/max)*100, ap = (av/max)*100;
+    return `<div class="stat-compare"><div class="sc-val sc-left">${hv}${unit}</div><div class="sc-bars"><div class="sc-bar-h" style="width:${hp}%"></div><div class="sc-bar-a" style="width:${ap}%"></div></div><div class="sc-label">${label}</div><div class="sc-val sc-right">${av}${unit}</div></div>`;
+  };
+
+  // H2H section
+  let h2hHtml = '';
+  if (data.h2h.matches.length) {
+    h2hHtml = `<div class="h2h-summary"><span class="h2h-w">${h.name}: ${data.h2h.home_wins}</span><span class="h2h-d">Empates: ${data.h2h.draws}</span><span class="h2h-w">${a.name}: ${data.h2h.away_wins}</span></div>`;
+    h2hHtml += data.h2h.matches.map(m => `<div class="h2h-match"><span class="h2h-date">${m.date}</span><span>${m.home} ${m.score} ${m.away}</span></div>`).join("");
+  }
+
+  section.innerHTML = `
+    <h3>Estadisticas (ultimos 3 partidos)</h3>
+    <div class="teams-form">
+      <div class="tf-team"><div class="tf-name">${h.name}</div><div class="tf-form">${formHtml(h.form)}</div></div>
+      <div class="tf-team"><div class="tf-name">${a.name}</div><div class="tf-form">${formHtml(a.form)}</div></div>
+    </div>
+    <div class="stats-compare-wrap">
+      ${statRow('Goles/partido', h.avg.goals, a.avg.goals)}
+      ${statRow('Tiros totales', h.avg.shots, a.avg.shots)}
+      ${statRow('Tiros a gol', h.avg.shots_on, a.avg.shots_on)}
+      ${statRow('Corners', h.avg.corners, a.avg.corners)}
+      ${statRow('Faltas', h.avg.fouls, a.avg.fouls)}
+      ${statRow('Tarjetas', h.avg.yellow, a.avg.yellow)}
+      ${statRow('Posesion', h.avg.possession, a.avg.possession, '%')}
+      ${statRow('Fuera de juego', h.avg.offsides, a.avg.offsides)}
+    </div>
+    ${h2hHtml ? `<div class="modal-section"><h3>Enfrentamientos Directos</h3>${h2hHtml}</div>` : ''}
   `;
 }
 

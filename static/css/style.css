@@ -165,5 +165,29 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 .market-opt{font-size:13px;font-weight:600;text-align:center}
 .market-bk{font-size:10px;color:var(--t3);font-weight:400}
 
+/* TEAM STATS IN MODAL */
+.teams-form{display:flex;justify-content:space-between;margin-bottom:16px}
+.tf-team{text-align:center}
+.tf-name{font-weight:700;font-size:13px;margin-bottom:4px}
+.tf-form{display:flex;gap:3px;justify-content:center}
+.form-w,.form-d,.form-l{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:4px;font-size:11px;font-weight:700}
+.form-w{background:rgba(16,185,129,.2);color:var(--green)}
+.form-d{background:rgba(245,158,11,.2);color:var(--yellow)}
+.form-l{background:rgba(239,68,68,.2);color:var(--red)}
+.stats-compare-wrap{margin-bottom:16px}
+.stat-compare{display:grid;grid-template-columns:40px 1fr auto 40px;gap:6px;align-items:center;margin-bottom:6px}
+.sc-val{font-size:13px;font-weight:700}
+.sc-left{text-align:right;color:var(--blue)}
+.sc-right{text-align:left;color:var(--purple)}
+.sc-label{font-size:10px;color:var(--t3);text-align:center;white-space:nowrap}
+.sc-bars{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--accent)}
+.sc-bar-h{background:var(--blue);border-radius:3px 0 0 3px}
+.sc-bar-a{background:var(--purple);border-radius:0 3px 3px 0;margin-left:auto}
+.h2h-summary{display:flex;justify-content:space-around;margin-bottom:10px;padding:8px;background:var(--accent);border-radius:8px}
+.h2h-w{font-weight:700;font-size:12px}
+.h2h-d{color:var(--t3);font-size:12px}
+.h2h-match{display:flex;justify-content:space-between;padding:4px 8px;font-size:12px;border-bottom:1px solid rgba(255,255,255,.03)}
+.h2h-date{color:var(--t3);font-size:11px}
+
 @media(max-width:900px){.two-col{grid-template-columns:1fr}}
 @media(max-width:768px){.grid{grid-template-columns:1fr}.header-inner{flex-direction:column;align-items:flex-start}.container{padding:12px}.tabs-wrap{padding:10px 12px 0}.modal-content{width:95%;padding:16px}}

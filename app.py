@@ -333,6 +333,201 @@ def _american_to_prob(odds):
     else: return round(abs(odds) / (abs(odds) + 100) * 100, 1)
 
 # =============================================================
+# TEAM STATS (API-Football)
+# =============================================================
+def _search_team(name):
+    """Search for a team and return its ID"""
+    cache_key = f"team_search_{name}"
+    cached = get_cached(cache_key, 86400)  # Cache 24h
+    if cached: return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/teams", headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"search": name}, timeout=10)
+        if resp.status_code == 200:
+            teams = resp.json().get("response", [])
+            if teams:
+                result = {"id": teams[0]["team"]["id"], "name": teams[0]["team"]["name"], "logo": teams[0]["team"]["logo"]}
+                set_cache(cache_key, result)
+                return result
+    except: pass
+    return None
+
+def _get_team_fixtures(team_id, last=5):
+    """Get last N fixtures for a team with basic info"""
+    cache_key = f"team_fixtures_{team_id}_{last}"
+    cached = get_cached(cache_key, 3600)  # Cache 1h
+    if cached: return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures", headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"team": team_id, "last": last}, timeout=10)
+        if resp.status_code == 200:
+            result = resp.json().get("response", [])
+            set_cache(cache_key, result)
+            return result
+    except: pass
+    return []
+
+def _get_fixture_stats(fixture_id):
+    """Get detailed stats for a fixture (corners, shots, fouls)"""
+    cache_key = f"fixture_stats_{fixture_id}"
+    cached = get_cached(cache_key, 86400)  # Cache 24h (past games don't change)
+    if cached: return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures/statistics", headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"fixture": fixture_id}, timeout=10)
+        if resp.status_code == 200:
+            result = resp.json().get("response", [])
+            set_cache(cache_key, result)
+            return result
+    except: pass
+    return []
+
+def _get_h2h(team1_id, team2_id):
+    """Get head-to-head history"""
+    cache_key = f"h2h_{team1_id}_{team2_id}"
+    cached = get_cached(cache_key, 86400)
+    if cached: return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures/headtohead", headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"h2h": f"{team1_id}-{team2_id}", "last": 5}, timeout=10)
+        if resp.status_code == 200:
+            result = resp.json().get("response", [])
+            set_cache(cache_key, result)
+            return result
+    except: pass
+    return []
+
+def _extract_stat(stats, stat_name):
+    """Extract a specific stat from fixture statistics"""
+    for s in stats:
+        if s.get("type") == stat_name:
+            return s.get("value", 0)
+    return 0
+
+@app.route("/api/match/stats/<home_name>/<away_name>")
+def get_match_stats(home_name, away_name):
+    cache_key = f"match_stats_{home_name}_{away_name}"
+    cached = get_cached(cache_key, 3600)
+    if cached: return jsonify(cached)
+
+    # Search both teams
+    home_team = _search_team(home_name)
+    away_team = _search_team(away_name)
+    if not home_team or not away_team:
+        return jsonify({"error": "No se encontraron los equipos"}), 404
+
+    # Get last 5 fixtures per team
+    home_fixtures = _get_team_fixtures(home_team["id"], 5)
+    away_fixtures = _get_team_fixtures(away_team["id"], 5)
+
+    # Get detailed stats for last 3 fixtures per team
+    home_stats_list, away_stats_list = [], []
+    for fix in home_fixtures[:3]:
+        fid = fix.get("fixture", {}).get("id")
+        if fid:
+            stats = _get_fixture_stats(fid)
+            for s in stats:
+                if s.get("team", {}).get("id") == home_team["id"]:
+                    home_stats_list.append(s.get("statistics", []))
+    for fix in away_fixtures[:3]:
+        fid = fix.get("fixture", {}).get("id")
+        if fid:
+            stats = _get_fixture_stats(fid)
+            for s in stats:
+                if s.get("team", {}).get("id") == away_team["id"]:
+                    away_stats_list.append(s.get("statistics", []))
+
+    def avg_stat(stats_list, name):
+        vals = [_extract_stat(s, name) for s in stats_list]
+        vals = [v for v in vals if v is not None and isinstance(v, (int, float))]
+        return round(sum(vals)/len(vals), 1) if vals else 0
+
+    # Calculate averages
+    home_avg = {
+        "goals": avg_stat(home_stats_list, "Goals") if home_stats_list else 0,
+        "shots": avg_stat(home_stats_list, "Total Shots"),
+        "shots_on": avg_stat(home_stats_list, "Shots on Goal"),
+        "corners": avg_stat(home_stats_list, "Corner Kicks"),
+        "fouls": avg_stat(home_stats_list, "Fouls"),
+        "yellow": avg_stat(home_stats_list, "Yellow Cards"),
+        "red": avg_stat(home_stats_list, "Red Cards"),
+        "possession": avg_stat(home_stats_list, "Ball Possession"),
+        "offsides": avg_stat(home_stats_list, "Offsides"),
+    }
+    away_avg = {
+        "goals": avg_stat(away_stats_list, "Goals") if away_stats_list else 0,
+        "shots": avg_stat(away_stats_list, "Total Shots"),
+        "shots_on": avg_stat(away_stats_list, "Shots on Goal"),
+        "corners": avg_stat(away_stats_list, "Corner Kicks"),
+        "fouls": avg_stat(away_stats_list, "Fouls"),
+        "yellow": avg_stat(away_stats_list, "Yellow Cards"),
+        "red": avg_stat(away_stats_list, "Red Cards"),
+        "possession": avg_stat(away_stats_list, "Ball Possession"),
+        "offsides": avg_stat(away_stats_list, "Offsides"),
+    }
+
+    # Calculate goals from fixtures if stats didn't have them
+    if not home_avg["goals"]:
+        hg = []
+        for f in home_fixtures:
+            g = f.get("goals", {})
+            ht = f.get("teams", {})
+            if ht.get("home", {}).get("id") == home_team["id"]: hg.append(g.get("home", 0) or 0)
+            else: hg.append(g.get("away", 0) or 0)
+        home_avg["goals"] = round(sum(hg)/len(hg), 1) if hg else 0
+    if not away_avg["goals"]:
+        ag = []
+        for f in away_fixtures:
+            g = f.get("goals", {})
+            at = f.get("teams", {})
+            if at.get("home", {}).get("id") == away_team["id"]: ag.append(g.get("home", 0) or 0)
+            else: ag.append(g.get("away", 0) or 0)
+        away_avg["goals"] = round(sum(ag)/len(ag), 1) if ag else 0
+
+    # Recent form
+    def get_form(fixtures, team_id):
+        form = []
+        for f in fixtures[:5]:
+            g = f.get("goals", {}); t = f.get("teams", {})
+            is_home = t.get("home", {}).get("id") == team_id
+            scored = g.get("home", 0) if is_home else g.get("away", 0)
+            conceded = g.get("away", 0) if is_home else g.get("home", 0)
+            if scored is None: scored = 0
+            if conceded is None: conceded = 0
+            if scored > conceded: form.append("W")
+            elif scored == conceded: form.append("D")
+            else: form.append("L")
+        return form
+
+    home_form = get_form(home_fixtures, home_team["id"])
+    away_form = get_form(away_fixtures, away_team["id"])
+
+    # H2H
+    h2h = _get_h2h(home_team["id"], away_team["id"])
+    h2h_summary = {"home_wins": 0, "away_wins": 0, "draws": 0, "matches": []}
+    for f in h2h:
+        g = f.get("goals", {}); t = f.get("teams", {})
+        hg, ag = g.get("home", 0) or 0, g.get("away", 0) or 0
+        hn, an = t.get("home", {}).get("name", ""), t.get("away", {}).get("name", "")
+        if hg > ag:
+            if t.get("home", {}).get("id") == home_team["id"]: h2h_summary["home_wins"] += 1
+            else: h2h_summary["away_wins"] += 1
+        elif ag > hg:
+            if t.get("away", {}).get("id") == home_team["id"]: h2h_summary["home_wins"] += 1
+            else: h2h_summary["away_wins"] += 1
+        else: h2h_summary["draws"] += 1
+        h2h_summary["matches"].append({"home": hn, "away": an, "score": f"{hg}-{ag}", "date": f.get("fixture", {}).get("date", "")[:10]})
+
+    result = {
+        "home": {"name": home_team["name"], "logo": home_team.get("logo"), "form": home_form, "avg": home_avg},
+        "away": {"name": away_team["name"], "logo": away_team.get("logo"), "form": away_form, "avg": away_avg},
+        "h2h": h2h_summary,
+        "games_analyzed": len(home_stats_list) + len(away_stats_list),
+    }
+    set_cache(cache_key, result)
+    return jsonify(result)
+
+# =============================================================
 # ANALYSIS & TICKETS
 # =============================================================
 @app.route("/api/analysis/<sport>")
