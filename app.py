@@ -546,30 +546,35 @@ def get_analysis(sport):
                 params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h", "oddsFormat": "decimal"}, timeout=10)
             if resp.status_code != 200: continue
             for g in resp.json():
-                if g.get("commence_time", "") <= now: continue  # Skip past games
-                a = _analyze(g, s)
+                if g.get("commence_time", "") <= now: continue
+                a = _analyze(g, s, min_prob=0)  # Show ALL matches
                 if a: picks.append(a)
         except: continue
     picks.sort(key=lambda x: x["confidence_score"], reverse=True)
-    return jsonify({"picks": picks[:15], "generated_at": datetime.now(timezone.utc).isoformat()})
+    return jsonify({"picks": picks[:30], "generated_at": datetime.now(timezone.utc).isoformat()})
 
-def _analyze(game, sport):
+def _analyze(game, sport, min_prob=0):
     home, away = game.get("home_team"), game.get("away_team")
-    ho, ao = [], []
+    ho, ao, do_ = [], [], []
     for bk in game.get("bookmakers",[]):
         for m in bk.get("markets",[]):
             if m.get("key") == "h2h":
                 for o in m.get("outcomes",[]):
                     if o.get("name") == home: ho.append(o.get("price",0))
                     elif o.get("name") == away: ao.append(o.get("price",0))
+                    elif o.get("name") == "Draw": do_.append(o.get("price",0))
     if not ho or not ao: return None
     ah, aa = sum(ho)/len(ho), sum(ao)/len(ao)
+    ad = sum(do_)/len(do_) if do_ else 0
     hp, ap = (1/ah)*100 if ah>0 else 0, (1/aa)*100 if aa>0 else 0
-    if hp > ap: pick, prob, odds = home, hp, ah
-    else: pick, prob, odds = away, ap, aa
-    if prob < 55: return None
+    dp = (1/ad)*100 if ad>0 else 0
+    if hp > ap and hp > dp: pick, prob, odds = home, hp, ah
+    elif ap > hp and ap > dp: pick, prob, odds = away, ap, aa
+    elif dp > 0: pick, prob, odds = "Empate", dp, ad
+    else: pick, prob, odds = home, hp, ah
+    if prob < min_prob: return None
     conf = "alta" if prob >= 75 else "media" if prob >= 65 else "baja"
-    return {"sport":sport,"match":f"{home} vs {away}","home":home,"away":away,"start_time":game.get("commence_time"),"pick":pick,"probability":round(prob,1),"odds_decimal":round(odds,2),"confidence":conf,"confidence_score":round(prob,1),"home_prob":round(hp,1),"away_prob":round(ap,1)}
+    return {"sport":sport,"match":f"{home} vs {away}","home":home,"away":away,"start_time":game.get("commence_time"),"pick":pick,"probability":round(prob,1),"odds_decimal":round(odds,2),"confidence":conf,"confidence_score":round(prob,1),"home_prob":round(hp,1),"away_prob":round(ap,1),"draw_prob":round(dp,1)}
 
 @app.route("/api/ticket/generate")
 def generate_ticket():
@@ -586,8 +591,8 @@ def generate_ticket():
             if resp.status_code != 200: continue
             for g in resp.json():
                 if g.get("commence_time", "") <= now: continue
-                a = _analyze(g, sk)
-                if a and a["confidence_score"] >= min_conf: picks.append(a)
+                a = _analyze(g, sk, min_prob=min_conf)
+                if a: picks.append(a)
         except: continue
     picks.sort(key=lambda x: x["confidence_score"], reverse=True)
     sel = picks[:legs]
