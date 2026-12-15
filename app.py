@@ -2363,30 +2363,52 @@ def nba_defensive_rankings():
         return jsonify(cached)
     try:
         headers = {"x-apisports-key": FOOTBALL_API_KEY}
-        # Get NBA standings which include points data
-        resp = requests.get("https://v2.nba.api-sports.io/standings",
-            headers=headers, params={"league": "standard", "season": "2026-2027"}, timeout=15)
-        track_api("sports_api")
-        if resp.status_code != 200:
+        # Try multiple season formats — API-Sports NBA uses just the year
+        standings = []
+        for season in ["2024", "2024-2025"]:
+            try:
+                resp = requests.get("https://v2.nba.api-sports.io/standings",
+                    headers=headers, params={"league": "standard", "season": season}, timeout=15)
+                track_api("sports_api")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    standings = data.get("response", [])
+                    if standings:
+                        break
+            except:
+                continue
+        if not standings:
             return jsonify({"error": "No se pudo obtener standings NBA"}), 500
-        data = resp.json()
-        standings = data.get("response", [])
         teams = []
         total_pts_allowed = 0
         count = 0
         for s in standings:
-            team_name = s.get("team", {}).get("name", "")
-            team_logo = s.get("team", {}).get("logo", "")
-            games_played = (s.get("win", {}).get("total", 0) or 0) + (s.get("loss", {}).get("total", 0) or 0)
+            team_obj = s.get("team", {})
+            team_name = team_obj.get("name", "")
+            team_logo = team_obj.get("logo", "")
+            win_data = s.get("win", {})
+            loss_data = s.get("loss", {})
+            wins = (win_data.get("total", 0) or 0) if isinstance(win_data, dict) else (win_data or 0)
+            losses = (loss_data.get("total", 0) or 0) if isinstance(loss_data, dict) else (loss_data or 0)
+            games_played = wins + losses
             if games_played == 0:
                 continue
-            pts_scored = s.get("points", {}).get("for", 0) or 0
-            pts_allowed = s.get("points", {}).get("against", 0) or 0
-            ppg_scored = round(pts_scored / games_played, 2) if games_played else 0
-            ppg_allowed = round(pts_allowed / games_played, 2) if games_played else 0
-            wins = s.get("win", {}).get("total", 0) or 0
-            losses = s.get("loss", {}).get("total", 0) or 0
-            conf = s.get("conference", {}).get("name", "")
+            pts = s.get("points", {})
+            if isinstance(pts, dict):
+                pts_scored = pts.get("for", 0) or pts.get("scored", 0) or 0
+                pts_allowed = pts.get("against", 0) or pts.get("allowed", 0) or 0
+            else:
+                pts_scored = 0
+                pts_allowed = 0
+            # If totals are large (season totals), divide by games
+            if pts_scored > 300:
+                ppg_scored = round(pts_scored / games_played, 2)
+                ppg_allowed = round(pts_allowed / games_played, 2)
+            else:
+                ppg_scored = round(float(pts_scored), 2)
+                ppg_allowed = round(float(pts_allowed), 2)
+            conf_data = s.get("conference", {})
+            conf = conf_data.get("name", "") if isinstance(conf_data, dict) else str(conf_data or "")
             teams.append({
                 "name": team_name,
                 "logo": team_logo,
