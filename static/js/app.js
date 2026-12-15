@@ -300,6 +300,69 @@ async function autoGenerateTickets() {
   loadHistory();
 }
 
+async function autoGenerateLeagueTickets(leagueId, leagueName) {
+  var el = document.getElementById("ticketContent");
+  if (el) el.innerHTML = '<div class="loading"><div class="spinner"></div><p>Generando tickets de ' + leagueName + '...</p></div>';
+  var data = await fetch("/api/tickets/auto-generate-league", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({league_id: leagueId, league_name: leagueName})
+  }).then(function(r){return r.json()}).catch(function(){return null});
+  if (!data || data.error) { if(el) el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">' + (data&&data.error?data.error:'Error generando tickets') + '</p>'; return; }
+  var html = '<div style="padding:0 24px;"><h3 style="color:var(--accent);margin-bottom:16px;">\ud83c\udfab Tickets ' + leagueName + ' (' + data.generated + ' generados)</h3>';
+  var stratColors = {GANADOR:"var(--accent)",GOLES:"#ff9f43",BTTS:"#a29bfe",MIX:"var(--blue)"};
+  (data.tickets||[]).forEach(function(t) {
+    var stratBase = t.strategy.split(" ")[0];
+    var color = stratColors[stratBase] || "var(--accent)";
+    html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:12px;border-left:3px solid ' + color + ';">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+        '<div><span style="background:' + color + ';color:var(--bg);padding:3px 10px;border-radius:6px;font-weight:800;font-size:12px;">' + t.strategy + '</span>' +
+        '<span style="margin-left:8px;font-size:12px;color:var(--text2);">' + t.strategy_desc + '</span></div>' +
+        '<span style="font-family:var(--mono);font-weight:800;font-size:16px;color:' + color + ';">@ ' + t.combined_odds + '</span>' +
+      '</div>';
+    t.picks.forEach(function(p) {
+      html += '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;">' +
+        '<div><strong>' + p.pick + '</strong><div style="font-size:11px;color:var(--text2);">' + p.match + '</div></div>' +
+        '<span style="font-family:var(--mono);color:var(--accent);">@ ' + p.odds_decimal + '</span></div>';
+    });
+    html += '<div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px;color:var(--text2);">' +
+      '<span>Apuesta: $' + t.amount + '</span>' +
+      '<span style="color:var(--accent);font-weight:700;">Retorno: $' + Math.round(t.amount * t.combined_odds) + '</span></div></div>';
+  });
+  html += '</div>';
+  if (el) el.innerHTML = html;
+  loadHistory();
+}
+
+function showLeagueTicketOptions() {
+  var el = document.getElementById("ticketContent");
+  var leagues = [
+    {id: 143, name: "Copa del Rey", flag: "\ud83c\uddea\ud83c\uddf8"},
+    {id: 140, name: "La Liga", flag: "\ud83c\uddea\ud83c\uddf8"},
+    {id: 39, name: "Premier League", flag: "\ud83c\udff4"},
+    {id: 135, name: "Serie A", flag: "\ud83c\uddee\ud83c\uddf9"},
+    {id: 78, name: "Bundesliga", flag: "\ud83c\udde9\ud83c\uddea"},
+    {id: 61, name: "Ligue 1", flag: "\ud83c\uddeb\ud83c\uddf7"},
+    {id: 262, name: "Liga MX", flag: "\ud83c\uddf2\ud83c\uddfd"},
+    {id: 2, name: "Champions League", flag: "\ud83c\udfc6"},
+    {id: 48, name: "League Cup", flag: "\ud83c\udff4"},
+    {id: 137, name: "Coppa Italia", flag: "\ud83c\uddee\ud83c\uddf9"},
+    {id: 529, name: "DFB Pokal", flag: "\ud83c\udde9\ud83c\uddea"},
+  ];
+  var html = '<div style="padding:16px 24px;"><h3 style="color:var(--accent);margin-bottom:16px;">\u26bd Generar Tickets por Liga</h3>';
+  html += '<p style="color:var(--text2);font-size:13px;margin-bottom:16px;">Selecciona una liga para generar tickets solo con los partidos de hoy de esa competicion:</p>';
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;">';
+  leagues.forEach(function(l) {
+    html += '<button onclick="switchView(\x27ticket\x27);autoGenerateLeagueTickets(' + l.id + ',\x27' + l.name + '\x27)" ' +
+      'style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;cursor:pointer;text-align:left;transition:all .2s;" ' +
+      'onmouseover="this.style.borderColor=\x27var(--accent)\x27" onmouseout="this.style.borderColor=\x27var(--border)\x27">' +
+      '<span style="font-size:20px;">' + l.flag + '</span> ' +
+      '<span style="color:var(--text);font-weight:600;font-size:14px;">' + l.name + '</span></button>';
+  });
+  html += '</div></div>';
+  if (el) el.innerHTML = html;
+}
+
 async function generateTicket(){
   const el=document.getElementById("ticketContent");
   if(!el)return;

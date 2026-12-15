@@ -2011,6 +2011,241 @@ def auto_generate_tickets():
     return jsonify({"generated": len(generated), "tickets": generated})
 
 
+@app.route("/api/tickets/auto-generate-league", methods=["POST"])
+def auto_generate_league_tickets():
+    """Generate tickets for a specific league's games today"""
+    league_id = request.json.get("league_id") if request.json else None
+    league_name = request.json.get("league_name", "Liga") if request.json else "Liga"
+    
+    if not league_id:
+        return jsonify({"error": "Falta league_id"}), 400
+    
+    headers = {"x-apisports-key": FOOTBALL_API_KEY}
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    data = load_tickets()
+    now = datetime.now(timezone.utc)
+    
+    # Get today's fixtures for this league
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+            headers=headers, params={"date": today, "league": league_id}, timeout=15)
+        track_api("sports_api")
+        if resp.status_code != 200:
+            return jsonify({"error": "No se pudieron obtener fixtures"}), 500
+        
+        fixtures = resp.json().get("response", [])
+        upcoming = [f for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD","")]
+        
+        if len(upcoming) < 2:
+            return jsonify({"error": f"Solo hay {len(upcoming)} partido(s) por jugar en {league_name}. Se necesitan al menos 2."}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+    
+    # Analyze each fixture
+    analyzed = []
+    for fix in upcoming[:10]:
+        home_id = fix.get("teams",{}).get("home",{}).get("id")
+        away_id = fix.get("teams",{}).get("away",{}).get("id")
+        home_name = fix.get("teams",{}).get("home",{}).get("name","")
+        away_name = fix.get("teams",{}).get("away",{}).get("name","")
+        match_time = fix.get("fixture",{}).get("date","")
+        
+        if not home_id or not away_id:
+            continue
+        
+        hfix = _get_team_fixtures(home_id, 5)
+        afix = _get_team_fixtures(away_id, 5)
+        if not hfix or not afix:
+            continue
+        
+        # Calculate stats
+        h_goals, a_goals, h_conceded, a_conceded = [], [], [], []
+        h_btts, a_btts = 0, 0
+        
+        for f in hfix:
+            g = f.get("goals",{})
+            t = f.get("teams",{})
+            is_home = t.get("home",{}).get("id") == home_id
+            scored = (g.get("home",0) or 0) if is_home else (g.get("away",0) or 0)
+            conc = (g.get("away",0) or 0) if is_home else (g.get("home",0) or 0)
+            h_goals.append(scored)
+            h_conceded.append(conc)
+            if scored > 0 and conc > 0: h_btts += 1
+        
+        for f in afix:
+            g = f.get("goals",{})
+            t = f.get("teams",{})
+            is_home = t.get("home",{}).get("id") == away_id
+            scored = (g.get("home",0) or 0) if is_home else (g.get("away",0) or 0)
+            conc = (g.get("away",0) or 0) if is_home else (g.get("home",0) or 0)
+            a_goals.append(scored)
+            a_conceded.append(conc)
+            if scored > 0 and conc > 0: a_btts += 1
+        
+        hn, an = len(hfix), len(afix)
+        h_avg = sum(h_goals)/hn if h_goals else 0
+        a_avg = sum(a_goals)/an if a_goals else 0
+        total_expected = h_avg + a_avg
+        
+        h_over25 = sum(1 for s,c in zip(h_goals,h_conceded) if s+c > 2.5)
+        a_over25 = sum(1 for s,c in zip(a_goals,a_conceded) if s+c > 2.5)
+        over25_pct = round((h_over25 + a_over25) / (hn + an) * 100) if (hn+an) > 0 else 0
+        
+        btts_pct = round((h_btts + a_btts) / (hn + an) * 100) if (hn+an) > 0 else 0
+        
+        # Determine best pick for this match
+        # Ganador
+        h_wins = sum(1 for f in hfix if f.get("teams",{}).get("home" if f.get("teams",{}).get("home",{}).get("id") == home_id else "away",{}).get("winner"))
+        a_wins = sum(1 for f in afix if f.get("teams",{}).get("home" if f.get("teams",{}).get("home",{}).get("id") == away_id else "away",{}).get("winner"))
+        h_win_pct = round(h_wins / hn * 100) if hn > 0 else 0
+        a_win_pct = round(a_wins / an * 100) if an > 0 else 0
+        
+        analyzed.append({
+            "match": f"{home_name} vs {away_name}",
+            "home": home_name,
+            "away": away_name,
+            "time": match_time,
+            "over25_pct": over25_pct,
+            "btts_pct": btts_pct,
+            "total_expected": round(total_expected, 2),
+            "h_avg": round(h_avg, 2),
+            "a_avg": round(a_avg, 2),
+            "h_win_pct": h_win_pct,
+            "a_win_pct": a_win_pct,
+        })
+    
+    if len(analyzed) < 2:
+        return jsonify({"error": f"No se pudieron analizar suficientes partidos de {league_name}"}), 400
+    
+    generated = []
+    
+    # Ticket 1: GANADOR liga — picks de equipos con mayor % de victoria
+    ganador_picks = []
+    for m in analyzed:
+        if m["h_win_pct"] >= 60:
+            ganador_picks.append({
+                "pick": f"Gana {m['home']}",
+                "match": m["match"], "home": m["home"], "away": m["away"],
+                "sport": "futbol", "odds_decimal": round(1 + (100 - m["h_win_pct"]) / 100 * 1.8, 2),
+                "confidence_score": m["h_win_pct"], "confidence": "alta" if m["h_win_pct"] >= 70 else "media",
+                "start_time": m["time"], "category": "ganador"
+            })
+        elif m["a_win_pct"] >= 60:
+            ganador_picks.append({
+                "pick": f"Gana {m['away']}",
+                "match": m["match"], "home": m["home"], "away": m["away"],
+                "sport": "futbol", "odds_decimal": round(1 + (100 - m["a_win_pct"]) / 100 * 1.8, 2),
+                "confidence_score": m["a_win_pct"], "confidence": "alta" if m["a_win_pct"] >= 70 else "media",
+                "start_time": m["time"], "category": "ganador"
+            })
+    
+    ganador_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
+    if len(ganador_picks) >= 2:
+        top = ganador_picks[:4]
+        combined = 1.0
+        for p in top: combined *= p["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + len(generated) + 1,
+            "strategy": f"GANADOR {league_name.upper()}",
+            "strategy_desc": f"Favoritos de {league_name} hoy",
+            "picks": top, "combined_odds": round(combined, 2),
+            "legs": len(top), "amount": 100,
+            "created_at": now.isoformat(), "status": "pending", "payout": 0,
+            "auto_generated": True, "league_id": league_id,
+        }
+        generated.append(t)
+    
+    # Ticket 2: GOLES liga — Over 2.5
+    goles_picks = []
+    for m in analyzed:
+        if m["over25_pct"] >= 60 and m["total_expected"] >= 2.5:
+            goles_picks.append({
+                "pick": f"Over 2.5 - {m['match']}",
+                "match": m["match"], "home": m["home"], "away": m["away"],
+                "sport": "futbol", "odds_decimal": round(1 + (100 - m["over25_pct"]) / 100 * 2, 2),
+                "confidence_score": m["over25_pct"], "confidence": "alta" if m["over25_pct"] >= 70 else "media",
+                "start_time": m["time"], "category": "goles"
+            })
+    
+    goles_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
+    if len(goles_picks) >= 2:
+        top = goles_picks[:4]
+        combined = 1.0
+        for p in top: combined *= p["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + len(generated) + 1,
+            "strategy": f"GOLES {league_name.upper()}",
+            "strategy_desc": f"Over 2.5 goles en {league_name}",
+            "picks": top, "combined_odds": round(combined, 2),
+            "legs": len(top), "amount": 75,
+            "created_at": now.isoformat(), "status": "pending", "payout": 0,
+            "auto_generated": True, "league_id": league_id,
+        }
+        generated.append(t)
+    
+    # Ticket 3: BTTS liga
+    btts_picks = []
+    for m in analyzed:
+        if m["btts_pct"] >= 60:
+            btts_picks.append({
+                "pick": f"BTTS Si - {m['match']}",
+                "match": m["match"], "home": m["home"], "away": m["away"],
+                "sport": "futbol", "odds_decimal": round(1 + (100 - m["btts_pct"]) / 100 * 2.5, 2),
+                "confidence_score": m["btts_pct"], "confidence": "alta" if m["btts_pct"] >= 70 else "media",
+                "start_time": m["time"], "category": "btts"
+            })
+    
+    btts_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
+    if len(btts_picks) >= 2:
+        top = btts_picks[:4]
+        combined = 1.0
+        for p in top: combined *= p["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + len(generated) + 1,
+            "strategy": f"BTTS {league_name.upper()}",
+            "strategy_desc": f"Ambos anotan en {league_name}",
+            "picks": top, "combined_odds": round(combined, 2),
+            "legs": len(top), "amount": 50,
+            "created_at": now.isoformat(), "status": "pending", "payout": 0,
+            "auto_generated": True, "league_id": league_id,
+        }
+        generated.append(t)
+    
+    # Ticket 4: MIX liga — combine best of each category
+    mix_picks = []
+    if ganador_picks: mix_picks.append(ganador_picks[0])
+    if goles_picks: mix_picks.append(goles_picks[0])
+    if btts_picks and len(mix_picks) < 3: mix_picks.append(btts_picks[0])
+    # Fill with remaining ganador picks
+    for p in ganador_picks[1:]:
+        if len(mix_picks) >= 4: break
+        if p not in mix_picks: mix_picks.append(p)
+    
+    if len(mix_picks) >= 2:
+        combined = 1.0
+        for p in mix_picks: combined *= p["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + len(generated) + 1,
+            "strategy": f"MIX {league_name.upper()}",
+            "strategy_desc": f"Mejor de cada categoria en {league_name}",
+            "picks": mix_picks, "combined_odds": round(combined, 2),
+            "legs": len(mix_picks), "amount": 75,
+            "created_at": now.isoformat(), "status": "pending", "payout": 0,
+            "auto_generated": True, "league_id": league_id,
+        }
+        generated.append(t)
+    
+    if not generated:
+        return jsonify({"error": f"No se pudieron generar tickets para {league_name}. Datos insuficientes."}), 400
+    
+    for t in generated:
+        t["id"] = len(data["tickets"]) + 1
+        data["tickets"].append(t)
+    
+    save_tickets(data)
+    return jsonify({"generated": len(generated), "league": league_name, "tickets": generated})
+
+
 if __name__ == "__main__":
     # Start background auto-resolver
     resolver = threading.Thread(target=auto_resolve_loop, daemon=True)
