@@ -7,6 +7,7 @@ const LEAGUES = [
 ];
 
 let activeView = "home";
+var leagueTicketMode = false;
 let activeLeague = "all";
 let allData = {live:[],upcoming:[],picks:[],ticket:null};
 let calendarData = null;
@@ -674,6 +675,24 @@ function openPickDetail(el) {
   overlay.innerHTML = h;
 }
 
+async function saveMatchPickAsTicket(pick, home, away) {
+  var info = window._matchInfo || {};
+  var resp = await fetch("/api/tickets/save", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      picks: [{pick: pick, match: home + " vs " + away, home: home, away: away, sport: info.league || "futbol", odds_decimal: 1.5, confidence_score: 70, start_time: info.time || ""}],
+      amount: 100
+    })
+  }).then(function(r){return r.json()}).catch(function(){return null});
+  if (resp && !resp.error) {
+    var overlay = document.getElementById("match-detail-overlay");
+    if (overlay) overlay.style.display = "none";
+    document.body.style.overflow = "";
+    switchView("history");
+  }
+}
+
 async function savePickAsTicket(home, away, pick, odds, sport, time, prob) {
   var resp = await fetch("/api/tickets/save", {
     method: "POST",
@@ -756,11 +775,12 @@ async function openMatchDetail(homeName, awayName, homeLogo, awayLogo, time, sta
 
   // Fetch stats
   const stats = await api(`/api/match/stats/${encodeURIComponent(homeName)}/${encodeURIComponent(awayName)}`);
-  if (stats && !stats.error) {
+  if (stats) {
     window._matchStats = stats;
+    window._matchInfo = {home: homeName, away: awayName, time: time, league: league, homeLogo: homeLogo, awayLogo: awayLogo};
     renderMatchTab("predicciones");
   } else {
-    document.getElementById("matchContent").innerHTML = '<p style="color:var(--text2);text-align:center;padding:30px;">No hay estadísticas disponibles para este partido. Se necesita API-Football Pro para obtener stats detalladas.</p>';
+    document.getElementById("matchContent").innerHTML = '<p style="color:var(--text2);text-align:center;padding:30px;">No hay estadísticas disponibles para este partido.</p>';
   }
 }
 
@@ -835,6 +855,20 @@ function renderMatchTab(tab) {
         ${statRow("Tiros a gol", ha.shots_on||0, aa.shots_on||0)}
         ${statRow("Córners", ha.corners||0, aa.corners||0)}
         ${statRow("Posesión %", ha.possession||0, aa.possession||0)}
+      </div>
+      <div style="padding:16px;">
+        <div style="background:var(--surface);border-radius:12px;padding:16px;margin-bottom:8px;">
+          <div style="font-weight:700;color:var(--accent);margin-bottom:12px;">🎫 Guardar como Ticket</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+            <button onclick="saveMatchPickAsTicket('Gana ${h.name||"Local"}','${h.name||""}','${a.name||""}')" style="padding:10px;background:var(--accent);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;">Gana ${h.name?h.name.split(' ').pop():'Local'}</button>
+            <button onclick="saveMatchPickAsTicket('Empate','${h.name||""}','${a.name||""}')" style="padding:10px;background:var(--text3);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;">Empate</button>
+            <button onclick="saveMatchPickAsTicket('Gana ${a.name||"Visitante"}','${h.name||""}','${a.name||""}')" style="padding:10px;background:var(--danger);color:white;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;">Gana ${a.name?a.name.split(' ').pop():'Visit'}</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+            <button onclick="saveMatchPickAsTicket('Over 2.5','${h.name||""}','${a.name||""}')" style="padding:10px;background:#ff9f43;color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;">Over 2.5</button>
+            <button onclick="saveMatchPickAsTicket('BTTS Si','${h.name||""}','${a.name||""}')" style="padding:10px;background:#a29bfe;color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:12px;">BTTS Si</button>
+          </div>
+        </div>
       </div>`;
   } else if (tab === "general") {
     el.innerHTML = `

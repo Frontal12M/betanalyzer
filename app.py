@@ -429,26 +429,31 @@ def get_match_stats(home_name, away_name):
 
     home_team = _search_team(home_name)
     away_team = _search_team(away_name)
-    if not home_team or not away_team:
-        return jsonify({"error": "No se encontraron los equipos"}), 404
 
-    home_fixtures = _get_team_fixtures(home_team["id"], 5)
-    away_fixtures = _get_team_fixtures(away_team["id"], 5)
+    # If one team not found, return partial data for the other
+    if not home_team and not away_team:
+        return jsonify({"error": "No se encontraron los equipos", "partial": True,
+            "home": {"name": home_name, "logo": None, "form": [], "avg": {"goals":0,"shots":0,"shots_on":0,"corners":0,"fouls":0,"yellow":0,"red":0,"possession":0,"offsides":0}},
+            "away": {"name": away_name, "logo": None, "form": [], "avg": {"goals":0,"shots":0,"shots_on":0,"corners":0,"fouls":0,"yellow":0,"red":0,"possession":0,"offsides":0}},
+            "h2h": {"home_wins":0,"away_wins":0,"draws":0,"matches":[]}, "games_analyzed": 0}), 200
+
+    home_fixtures = _get_team_fixtures(home_team["id"], 5) if home_team else []
+    away_fixtures = _get_team_fixtures(away_team["id"], 5) if away_team else []
 
     home_stats_list, away_stats_list = [], []
-    for fix in home_fixtures[:3]:
+    for fix in (home_fixtures or [])[:3]:
         fid = fix.get("fixture", {}).get("id")
         if fid:
             stats = _get_fixture_stats(fid)
             for s in stats:
-                if s.get("team", {}).get("id") == home_team["id"]:
+                if home_team and s.get("team", {}).get("id") == home_team["id"]:
                     home_stats_list.append(s.get("statistics", []))
-    for fix in away_fixtures[:3]:
+    for fix in (away_fixtures or [])[:3]:
         fid = fix.get("fixture", {}).get("id")
         if fid:
             stats = _get_fixture_stats(fid)
             for s in stats:
-                if s.get("team", {}).get("id") == away_team["id"]:
+                if away_team and s.get("team", {}).get("id") == away_team["id"]:
                     away_stats_list.append(s.get("statistics", []))
 
     def avg_stat(stats_list, name):
@@ -479,25 +484,29 @@ def get_match_stats(home_name, away_name):
         "offsides": avg_stat(away_stats_list, "Offsides"),
     }
 
-    if not home_avg["goals"]:
+    home_id = home_team["id"] if home_team else None
+    away_id = away_team["id"] if away_team else None
+
+    if not home_avg["goals"] and home_fixtures:
         hg = []
         for f in home_fixtures:
             g = f.get("goals", {})
             ht = f.get("teams", {})
-            if ht.get("home", {}).get("id") == home_team["id"]: hg.append(g.get("home", 0) or 0)
+            if home_id and ht.get("home", {}).get("id") == home_id: hg.append(g.get("home", 0) or 0)
             else: hg.append(g.get("away", 0) or 0)
         home_avg["goals"] = round(sum(hg)/len(hg), 1) if hg else 0
-    if not away_avg["goals"]:
+    if not away_avg["goals"] and away_fixtures:
         ag = []
         for f in away_fixtures:
             g = f.get("goals", {})
             at = f.get("teams", {})
-            if at.get("home", {}).get("id") == away_team["id"]: ag.append(g.get("home", 0) or 0)
+            if away_id and at.get("home", {}).get("id") == away_id: ag.append(g.get("home", 0) or 0)
             else: ag.append(g.get("away", 0) or 0)
         away_avg["goals"] = round(sum(ag)/len(ag), 1) if ag else 0
 
     def get_form(fixtures, team_id):
         form = []
+        if not fixtures or not team_id: return form
         for f in fixtures[:5]:
             g = f.get("goals", {}); t = f.get("teams", {})
             is_home = t.get("home", {}).get("id") == team_id
@@ -510,27 +519,27 @@ def get_match_stats(home_name, away_name):
             else: form.append("L")
         return form
 
-    home_form = get_form(home_fixtures, home_team["id"])
-    away_form = get_form(away_fixtures, away_team["id"])
+    home_form = get_form(home_fixtures, home_id)
+    away_form = get_form(away_fixtures, away_id)
 
-    h2h = _get_h2h(home_team["id"], away_team["id"])
+    h2h = _get_h2h(home_id, away_id) if home_id and away_id else []
     h2h_summary = {"home_wins": 0, "away_wins": 0, "draws": 0, "matches": []}
     for f in h2h:
         g = f.get("goals", {}); t = f.get("teams", {})
         hg, ag = g.get("home", 0) or 0, g.get("away", 0) or 0
         hn, an = t.get("home", {}).get("name", ""), t.get("away", {}).get("name", "")
         if hg > ag:
-            if t.get("home", {}).get("id") == home_team["id"]: h2h_summary["home_wins"] += 1
+            if t.get("home", {}).get("id") == home_id: h2h_summary["home_wins"] += 1
             else: h2h_summary["away_wins"] += 1
         elif ag > hg:
-            if t.get("away", {}).get("id") == home_team["id"]: h2h_summary["home_wins"] += 1
+            if t.get("away", {}).get("id") == home_id: h2h_summary["home_wins"] += 1
             else: h2h_summary["away_wins"] += 1
         else: h2h_summary["draws"] += 1
         h2h_summary["matches"].append({"home": hn, "away": an, "score": f"{hg}-{ag}", "date": f.get("fixture", {}).get("date", "")[:10]})
 
     result = {
-        "home": {"name": home_team["name"], "logo": home_team.get("logo"), "form": home_form, "avg": home_avg},
-        "away": {"name": away_team["name"], "logo": away_team.get("logo"), "form": away_form, "avg": away_avg},
+        "home": {"name": home_team["name"] if home_team else home_name, "logo": home_team.get("logo") if home_team else None, "form": home_form, "avg": home_avg},
+        "away": {"name": away_team["name"] if away_team else away_name, "logo": away_team.get("logo") if away_team else None, "form": away_form, "avg": away_avg},
         "h2h": h2h_summary,
         "games_analyzed": len(home_stats_list) + len(away_stats_list),
     }
