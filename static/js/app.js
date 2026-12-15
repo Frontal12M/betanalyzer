@@ -63,7 +63,7 @@ function switchView(view){
   if(view==="home")loadCalendar();
   else if(view==="picks")loadPicks();
   else if(view==="model")loadModelStats();
-  else if(view==="ticket")generateTicket();
+  else if(view==="ticket"){ if(!leagueTicketMode) generateTicket(); }
   else if(view==="history")loadHistory();
   else if(view==="nba")loadSportView("nba");
   else if(view==="nfl")loadSportView("nfl");
@@ -300,13 +300,15 @@ async function autoGenerateTickets() {
   loadHistory();
 }
 
-async function autoGenerateLeagueTickets(leagueId, leagueName) {
+async function autoGenerateLeagueTickets(leagueId, leagueName, maxLegs) {
+  leagueTicketMode=true;
+  if(!maxLegs) maxLegs=4;
   var el = document.getElementById("ticketContent");
   if (el) el.innerHTML = '<div class="loading"><div class="spinner"></div><p>Generando tickets de ' + leagueName + '...</p></div>';
   var data = await fetch("/api/tickets/auto-generate-league", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({league_id: leagueId, league_name: leagueName})
+    body: JSON.stringify({league_id: leagueId, league_name: leagueName, max_legs: maxLegs})
   }).then(function(r){return r.json()}).catch(function(){return null});
   if (!data || data.error) { if(el) el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">' + (data&&data.error?data.error:'Error generando tickets') + '</p>'; return; }
   var html = '<div style="padding:0 24px;"><h3 style="color:var(--accent);margin-bottom:16px;">\ud83c\udfab Tickets ' + leagueName + ' (' + data.generated + ' generados)</h3>';
@@ -335,6 +337,7 @@ async function autoGenerateLeagueTickets(leagueId, leagueName) {
 }
 
 function showLeagueTicketOptions() {
+  leagueTicketMode=true;
   var el = document.getElementById("ticketContent");
   var leagues = [
     {id: 143, name: "Copa del Rey", flag: "\ud83c\uddea\ud83c\uddf8"},
@@ -351,9 +354,13 @@ function showLeagueTicketOptions() {
   ];
   var html = '<div style="padding:16px 24px;"><h3 style="color:var(--accent);margin-bottom:16px;">\u26bd Generar Tickets por Liga</h3>';
   html += '<p style="color:var(--text2);font-size:13px;margin-bottom:16px;">Selecciona una liga para generar tickets solo con los partidos de hoy de esa competicion:</p>';
+  html += '<div style="margin-bottom:16px;"><label style="color:var(--text2);font-size:13px;margin-right:8px;">Patas del ticket:</label>';
+  html += '<select id="league-legs" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 12px;font-size:14px;">';
+  html += '<option value="2">2 patas</option><option value="3">3 patas</option><option value="4" selected>4 patas</option><option value="5">5 patas</option><option value="6">6 patas</option>';
+  html += '</select></div>';
   html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;">';
   leagues.forEach(function(l) {
-    html += '<button onclick="switchView(\x27ticket\x27);autoGenerateLeagueTickets(' + l.id + ',\x27' + l.name + '\x27)" ' +
+    html += '<button onclick="var legs=document.getElementById(\x27league-legs\x27)?document.getElementById(\x27league-legs\x27).value:4;switchView(\x27ticket\x27);autoGenerateLeagueTickets(' + l.id + ',\x27' + l.name + '\x27,legs)" ' +
       'style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;cursor:pointer;text-align:left;transition:all .2s;" ' +
       'onmouseover="this.style.borderColor=\x27var(--accent)\x27" onmouseout="this.style.borderColor=\x27var(--border)\x27">' +
       '<span style="font-size:20px;">' + l.flag + '</span> ' +
@@ -364,6 +371,7 @@ function showLeagueTicketOptions() {
 }
 
 async function generateTicket(){
+  leagueTicketMode=false;
   const el=document.getElementById("ticketContent");
   if(!el)return;
   el.innerHTML='<div class="loading"><div class="spinner"></div></div>';
@@ -561,7 +569,7 @@ async function refreshAll(){
   if(activeView==="home")loadCalendar();
   else if(activeView==="picks")loadPicks();
   else if(activeView==="model")loadModelStats();
-  else if(activeView==="ticket")generateTicket();
+  else if(activeView==="ticket"){ if(!leagueTicketMode) generateTicket(); }
   else if(activeView==="history")loadHistory();
   else if(activeView==="nba"||activeView==="nfl")loadSportView(activeView);
   else if(activeView==="futbol-partidos")loadCalendar("futbol");

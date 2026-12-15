@@ -18,13 +18,16 @@ TICKETS_FILE = os.path.join(os.path.dirname(__file__), "tickets.json")
 
 def load_tickets():
     if os.path.exists(TICKETS_FILE):
-        with open(TICKETS_FILE, "r") as f:
-            return json.load(f)
+        try:
+            with open(TICKETS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
     return {"budget": 100, "tickets": [], "stats": {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0}}
 
 def save_tickets(data):
-    with open(TICKETS_FILE, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    with open(TICKETS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=True)
 
 # =============================================================
 # SMART CACHE — saves API credits
@@ -1055,13 +1058,16 @@ PICKS_HISTORY_FILE = os.path.join(os.path.dirname(__file__), "picks_history.json
 
 def load_picks_history():
     if os.path.exists(PICKS_HISTORY_FILE):
-        with open(PICKS_HISTORY_FILE, "r") as f:
-            return json.load(f)
+        try:
+            with open(PICKS_HISTORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
     return {"picks": []}
 
 def save_picks_history(data):
-    with open(PICKS_HISTORY_FILE, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+    with open(PICKS_HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=True)
 
 @app.route("/api/model/track-pick", methods=["POST"])
 def track_pick():
@@ -2016,6 +2022,7 @@ def auto_generate_league_tickets():
     """Generate tickets for a specific league's games today"""
     league_id = request.json.get("league_id") if request.json else None
     league_name = request.json.get("league_name", "Liga") if request.json else "Liga"
+    max_legs = int(request.json.get("max_legs", 4)) if request.json else 4
     
     if not league_id:
         return jsonify({"error": "Falta league_id"}), 400
@@ -2158,7 +2165,7 @@ def auto_generate_league_tickets():
     
     ganador_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
     if len(ganador_picks) >= 2:
-        top = ganador_picks[:4]
+        top = ganador_picks[:max_legs]
         combined = 1.0
         for p in top: combined *= p["odds_decimal"]
         t = {
@@ -2186,7 +2193,7 @@ def auto_generate_league_tickets():
     
     goles_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
     if len(goles_picks) >= 2:
-        top = goles_picks[:4]
+        top = goles_picks[:max_legs]
         combined = 1.0
         for p in top: combined *= p["odds_decimal"]
         t = {
@@ -2214,7 +2221,7 @@ def auto_generate_league_tickets():
     
     btts_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
     if len(btts_picks) >= 2:
-        top = btts_picks[:4]
+        top = btts_picks[:max_legs]
         combined = 1.0
         for p in top: combined *= p["odds_decimal"]
         t = {
@@ -2235,7 +2242,7 @@ def auto_generate_league_tickets():
     if btts_picks and len(mix_picks) < 3: mix_picks.append(btts_picks[0])
     # Fill with remaining ganador picks
     for p in ganador_picks[1:]:
-        if len(mix_picks) >= 4: break
+        if len(mix_picks) >= max_legs: break
         if p not in mix_picks: mix_picks.append(p)
     
     if len(mix_picks) >= 2:
