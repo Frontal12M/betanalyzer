@@ -328,4 +328,8 @@ select{background:var(--surface2);color:var(--text);border:1px solid var(--borde
 .odds-label{font-size:9px;color:var(--text3);font-weight:600;text-transform:uppercase;}
 .odds-val{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--accent);}
 .odds-btn.odds-ou .odds-val{color:#ff9f43;}
+.odds-btn.odds-sp .odds-val{color:#4dabf7;}
+.odds-btn.odds-sp .odds-label{color:#4dabf7;opacity:0.7;}
+.sport-odds{padding:10px 0 4px;gap:5px;}
+.sport-odds .odds-btn{min-width:56px;padding:6px 6px;}
 .cal-game{flex-wrap:wrap;}

@@ -197,10 +197,11 @@ async function loadCalendar(mode){
 
 // Ticket builder from odds clicks
 var ticketBuilderPicks = [];
-function addToTicketBuilder(pick, home, away, odds, time) {
+function addToTicketBuilder(pick, home, away, odds, time, sport) {
+  sport = sport || "futbol";
   var exists = ticketBuilderPicks.find(function(p){return p.pick===pick && p.home===home});
   if(exists) return;
-  ticketBuilderPicks.push({pick:pick, match:home+" vs "+away, home:home, away:away, sport:"futbol", odds_decimal:odds, confidence_score:70, start_time:time});
+  ticketBuilderPicks.push({pick:pick, match:home+" vs "+away, home:home, away:away, sport:sport, odds_decimal:odds, confidence_score:70, start_time:time});
   showTicketBuilder();
 }
 
@@ -541,11 +542,55 @@ async function loadSportView(sport){
     if(odds?.games?.length){
       upEl.innerHTML=odds.games.map(g=>{
         const time=new Date(g.start_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"})+" "+new Date(g.start_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+        const hName=g.home.replace(/'/g,"\\'");
+        const aName=g.away.replace(/'/g,"\\'");
         let oddsHtml="";
         if(g.bookmakers?.length){
           const bk=g.bookmakers[0];
+          // H2H moneyline
           const h2h=bk.markets?.h2h?.outcomes||[];
-          oddsHtml=`<div class="odds-row">${h2h.map(o=>`<div class="odds-btn"><div class="odds-label">${o.name.substring(0,15)}</div><div class="odds-value">${o.price>0?'+':''}${o.price}</div></div>`).join("")}</div>`;
+          // Totals (over/under)
+          const totals=bk.markets?.totals?.outcomes||[];
+          // Spreads (handicap)
+          const spreads=bk.markets?.spreads?.outcomes||[];
+          // Convert American odds to decimal for ticket builder
+          function amToDec(am){
+            if(!am||am===0)return 0;
+            return am>0?Math.round((am/100+1)*100)/100:Math.round((100/Math.abs(am)+1)*100)/100;
+          }
+          // Find home/away from h2h
+          let homeOdds=null,awayOdds=null;
+          h2h.forEach(function(o){
+            if(o.name===g.home)homeOdds=o;
+            else if(o.name===g.away)awayOdds=o;
+          });
+          // Build clickable odds buttons
+          oddsHtml='<div class="cal-odds sport-odds">';
+          if(homeOdds){
+            oddsHtml+='<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Gana '+hName+'\',\''+hName+'\',\''+aName+'\','+amToDec(homeOdds.price)+',\''+g.start_time+'\',\''+sport+'\')" title="'+g.home+'"><span class="odds-label">'+g.home.split(" ").pop().substring(0,8)+'</span><span class="odds-val">'+(homeOdds.price>0?'+':'')+homeOdds.price+'</span></button>';
+          }
+          if(awayOdds){
+            oddsHtml+='<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Gana '+aName+'\',\''+hName+'\',\''+aName+'\','+amToDec(awayOdds.price)+',\''+g.start_time+'\',\''+sport+'\')" title="'+g.away+'"><span class="odds-label">'+g.away.split(" ").pop().substring(0,8)+'</span><span class="odds-val">'+(awayOdds.price>0?'+':'')+awayOdds.price+'</span></button>';
+          }
+          // Spreads
+          spreads.forEach(function(s){
+            if(s.name===g.home&&s.point!=null){
+              oddsHtml+='<button class="odds-btn odds-sp" onclick="event.stopPropagation();addToTicketBuilder(\''+hName+' '+(s.point>0?'+':'')+s.point+'\',\''+hName+'\',\''+aName+'\','+amToDec(s.price)+',\''+g.start_time+'\',\''+sport+'\')" title="Spread '+g.home+'"><span class="odds-label">'+(s.point>0?'+':'')+s.point+'</span><span class="odds-val">'+(s.price>0?'+':'')+s.price+'</span></button>';
+            }
+            if(s.name===g.away&&s.point!=null){
+              oddsHtml+='<button class="odds-btn odds-sp" onclick="event.stopPropagation();addToTicketBuilder(\''+aName+' '+(s.point>0?'+':'')+s.point+'\',\''+hName+'\',\''+aName+'\','+amToDec(s.price)+',\''+g.start_time+'\',\''+sport+'\')" title="Spread '+g.away+'"><span class="odds-label">'+(s.point>0?'+':'')+s.point+'</span><span class="odds-val">'+(s.price>0?'+':'')+s.price+'</span></button>';
+            }
+          });
+          // Totals
+          totals.forEach(function(t){
+            if(t.name==="Over"&&t.point!=null){
+              oddsHtml+='<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Over '+t.point+'\',\''+hName+'\',\''+aName+'\','+amToDec(t.price)+',\''+g.start_time+'\',\''+sport+'\')" title="Over '+t.point+'"><span class="odds-label">O'+t.point+'</span><span class="odds-val">'+(t.price>0?'+':'')+t.price+'</span></button>';
+            }
+            if(t.name==="Under"&&t.point!=null){
+              oddsHtml+='<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Under '+t.point+'\',\''+hName+'\',\''+aName+'\','+amToDec(t.price)+',\''+g.start_time+'\',\''+sport+'\')" title="Under '+t.point+'"><span class="odds-label">U'+t.point+'</span><span class="odds-val">'+(t.price>0?'+':'')+t.price+'</span></button>';
+            }
+          });
+          oddsHtml+='</div>';
         }
         return`<div class="upcoming-card"><div class="upcoming-top"><span class="upcoming-time">${time}</span><span class="upcoming-sport">${sport.toUpperCase()}</span></div><div class="upcoming-teams"><span class="upcoming-team">${logoHtml(sport,g.home.substring(0,3).toUpperCase(),null,g.home)}${g.home}</span><span class="upcoming-vs">VS</span><span class="upcoming-team">${g.away}${logoHtml(sport,g.away.substring(0,3).toUpperCase(),null,g.away)}</span></div>${oddsHtml}</div>`;
       }).join("");
