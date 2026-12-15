@@ -123,19 +123,116 @@ async function loadCalendar(mode){
     if(leaguesEl)leaguesEl.innerHTML='<p style="color:var(--text2);text-align:center;padding:40px;">Sin partidos para esta fecha</p>';
     return;
   }
-  leaguesEl.innerHTML=data.leagues.map(league=>{
-    const games=league.games.map(g=>{
-      const time=new Date(g.time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
-      const isLive=["1H","2H","HT","ET","BT","P","LIVE"].includes(g.status);
-      const isFin=["FT","AET","PEN"].includes(g.status);
-      let sc;
-      if(isLive)sc=`<span class="cal-score live">${g.home_goals??0} - ${g.away_goals??0}</span>`;
-      else if(isFin)sc=`<span class="cal-score finished">${g.home_goals??0} - ${g.away_goals??0}</span>`;
-      else sc=`<span class="cal-time-badge">${time}</span>`;
-      return`<div class="cal-game" style="cursor:pointer" onclick="openMatchDetail('${g.home.replace(/'/g,"\\'")}','${g.away.replace(/'/g,"\\'")}','${g.home_logo||""}','${g.away_logo||""}','${g.time}','${g.status}',${g.home_goals},${g.away_goals},'${league.name.replace(/'/g,"\\'")}','${league.country}')"><div class="cal-team-home">${g.home_logo?`<img src="${g.home_logo}" class="cal-logo" onerror="this.style.display='none'">`:""}  <span>${g.home}</span></div>${sc}<div class="cal-team-away"><span>${g.away}</span>${g.away_logo?`<img src="${g.away_logo}" class="cal-logo" onerror="this.style.display='none'">`:""}</div></div>`;
+  // Render leagues first, then fetch odds
+  function renderLeagues(oddsData) {
+    leaguesEl.innerHTML=data.leagues.map(league=>{
+      var lo = oddsData[league.id] || {};
+      var games=league.games.map(g=>{
+        var time=new Date(g.time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+        var isLive=["1H","2H","HT","ET","BT","P","LIVE"].includes(g.status);
+        var isFin=["FT","AET","PEN"].includes(g.status);
+        var sc;
+        if(isLive)sc='<span class="cal-score live">'+(g.home_goals||0)+' - '+(g.away_goals||0)+'</span>';
+        else if(isFin)sc='<span class="cal-score finished">'+(g.home_goals||0)+' - '+(g.away_goals||0)+'</span>';
+        else sc='<span class="cal-time-badge">'+time+'</span>';
+
+        // Find odds for this game
+        var odds = null;
+        if(lo) {
+          var hk = g.home.toLowerCase();
+          var ak = g.away.toLowerCase();
+          // Try exact match or partial
+          for(var ok in lo) {
+            if(ok === hk || ok === ak || ok.indexOf(hk.split(' ')[0].toLowerCase())>=0 || ok.indexOf(ak.split(' ')[0].toLowerCase())>=0) {
+              odds = lo[ok];
+              break;
+            }
+          }
+        }
+
+        var oddsHtml = '';
+        if(odds && odds.home) {
+          var hName = g.home.replace(/'/g,"\\'");
+          var aName = g.away.replace(/'/g,"\\'");
+          var gTime = g.time || '';
+          oddsHtml = '<div class="cal-odds">' +
+            '<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Gana '+hName+'\',\''+hName+'\',\''+aName+'\','+odds.home+',\''+gTime+'\')" title="Casa"><span class="odds-label">1</span><span class="odds-val">'+(odds.home||'-')+'</span></button>' +
+            '<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Empate\',\''+hName+'\',\''+aName+'\','+(odds.draw||0)+',\''+gTime+'\')" title="Empate"><span class="odds-label">X</span><span class="odds-val">'+(odds.draw||'-')+'</span></button>' +
+            '<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Gana '+aName+'\',\''+hName+'\',\''+aName+'\','+odds.away+',\''+gTime+'\')" title="Visita"><span class="odds-label">2</span><span class="odds-val">'+(odds.away||'-')+'</span></button>';
+          if(odds.over) {
+            oddsHtml += '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Over 2.5\',\''+hName+'\',\''+aName+'\','+odds.over+',\''+gTime+'\')" title="Over 2.5"><span class="odds-label">O2.5</span><span class="odds-val">'+odds.over+'</span></button>' +
+            '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Under 2.5\',\''+hName+'\',\''+aName+'\','+odds.under+',\''+gTime+'\')" title="Under 2.5"><span class="odds-label">U2.5</span><span class="odds-val">'+odds.under+'</span></button>';
+          }
+          oddsHtml += '</div>';
+        }
+
+        return '<div class="cal-game" style="cursor:pointer" onclick="openMatchDetail(\''+g.home.replace(/'/g,"\\'")+'\',\''+g.away.replace(/'/g,"\\'")+'\',\''+(g.home_logo||'')+'\',\''+(g.away_logo||'')+'\',\''+g.time+'\',\''+g.status+'\','+(g.home_goals)+','+(g.away_goals)+',\''+league.name.replace(/'/g,"\\'")+'\',\''+league.country+'\')">' +
+          '<div class="cal-team-home">'+(g.home_logo?'<img src="'+g.home_logo+'" class="cal-logo" onerror="this.style.display=\'none\'">':'')+' <span>'+g.home+'</span></div>'+sc+
+          '<div class="cal-team-away"><span>'+g.away+'</span>'+(g.away_logo?'<img src="'+g.away_logo+'" class="cal-logo" onerror="this.style.display=\'none\'">':'')+'</div>'+oddsHtml+'</div>';
+      }).join("");
+      return '<div class="cal-league"><div class="cal-league-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">'+(league.flag?'<img src="'+league.flag+'" class="cal-flag" onerror="this.style.display=\'none\'">':'')+(league.logo?'<img src="'+league.logo+'" class="cal-league-logo" onerror="this.style.display=\'none\'">':'')+' <span class="cal-league-name">'+league.name+'</span><span class="cal-league-country">'+league.country+'</span><span class="cal-league-count">'+league.games.length+'</span><span class="cal-chevron">\u25BC</span></div><div class="cal-games">'+games+'</div></div>';
     }).join("");
-    return`<div class="cal-league"><div class="cal-league-header" onclick="this.parentElement.classList.toggle('collapsed')">${league.flag?`<img src="${league.flag}" class="cal-flag" onerror="this.style.display='none'">`:""}${league.logo?`<img src="${league.logo}" class="cal-league-logo" onerror="this.style.display='none'">`:""}  <span class="cal-league-name">${league.name}</span><span class="cal-league-country">${league.country}</span><span class="cal-league-count">${league.games.length}</span><span class="cal-chevron">▼</span></div><div class="cal-games">${games}</div></div>`;
-  }).join("");
+  }
+
+  // First render without odds
+  renderLeagues({});
+
+  // Then fetch odds for priority leagues in background
+  var priorityLeagues = [140,39,135,78,61,262,2,143,48,137];
+  var oddsCache = {};
+  for(var i=0;i<data.leagues.length;i++) {
+    var lid = data.leagues[i].id;
+    if(priorityLeagues.indexOf(lid) >= 0) {
+      (function(leagueId){
+        api("/api/odds/by-league/"+leagueId).then(function(d){
+          if(d && d.odds) {
+            oddsCache[leagueId] = d.odds;
+            renderLeagues(oddsCache);
+          }
+        });
+      })(lid);
+    }
+  }
+}
+
+// Ticket builder from odds clicks
+var ticketBuilderPicks = [];
+function addToTicketBuilder(pick, home, away, odds, time) {
+  var exists = ticketBuilderPicks.find(function(p){return p.pick===pick && p.home===home});
+  if(exists) return;
+  ticketBuilderPicks.push({pick:pick, match:home+" vs "+away, home:home, away:away, sport:"futbol", odds_decimal:odds, confidence_score:70, start_time:time});
+  showTicketBuilder();
+}
+
+function showTicketBuilder() {
+  var el = document.getElementById("ticketBuilderFloat");
+  if(!el) {
+    el = document.createElement("div");
+    el.id = "ticketBuilderFloat";
+    el.style.cssText = "position:fixed;bottom:20px;right:20px;background:var(--surface);border:2px solid var(--accent);border-radius:16px;padding:16px;width:320px;max-height:400px;overflow-y:auto;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);";
+    document.body.appendChild(el);
+  }
+  var combined = 1;
+  ticketBuilderPicks.forEach(function(p){combined *= p.odds_decimal});
+  combined = Math.round(combined*100)/100;
+  var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><strong style="color:var(--accent);">\ud83c\udfab Ticket ('+ticketBuilderPicks.length+' picks)</strong><button onclick="document.getElementById(\'ticketBuilderFloat\').remove();ticketBuilderPicks=[]" style="background:none;border:none;color:var(--text2);cursor:pointer;font-size:18px;">\u2715</button></div>';
+  ticketBuilderPicks.forEach(function(p,i){
+    h += '<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;"><div><strong>'+p.pick+'</strong><div style="color:var(--text2);font-size:11px;">'+p.match+'</div></div><div style="display:flex;align-items:center;gap:6px;"><span style="font-family:var(--mono);color:var(--accent);">@'+p.odds_decimal+'</span><button onclick="ticketBuilderPicks.splice('+i+',1);showTicketBuilder()" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:14px;">\u2715</button></div></div>';
+  });
+  h += '<div style="margin-top:10px;display:flex;justify-content:space-between;font-size:13px;"><span>Momio: <strong style="color:var(--accent);">@'+combined+'</strong></span><span>Retorno: <strong style="color:var(--accent);">$'+Math.round(100*combined)+'</strong></span></div>';
+  h += '<button onclick="saveBuilderTicket()" style="width:100%;margin-top:10px;padding:12px;background:var(--accent);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;">Guardar Ticket</button>';
+  el.innerHTML = h;
+}
+
+async function saveBuilderTicket() {
+  if(!ticketBuilderPicks.length) return;
+  var resp = await fetch("/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({picks:ticketBuilderPicks,amount:100})}).then(function(r){return r.json()}).catch(function(){return null});
+  if(resp && !resp.error) {
+    ticketBuilderPicks = [];
+    var el = document.getElementById("ticketBuilderFloat");
+    if(el) el.remove();
+    switchView("history");
+  }
 }
 
 // ============ PICKS ============

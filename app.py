@@ -1020,6 +1020,63 @@ def get_today_games():
     set_cache(cache_key, result)
     return jsonify(result)
 
+# Map API-Football league IDs to The Odds API sport keys
+LEAGUE_TO_ODDS = {
+    140: "soccer_spain_la_liga", 39: "soccer_epl", 135: "soccer_italy_serie_a",
+    78: "soccer_germany_bundesliga", 61: "soccer_france_ligue_one", 262: "soccer_mexico_ligamx",
+    2: "soccer_uefa_champs_league", 143: "soccer_spain_copa_del_rey",
+    48: "soccer_england_league_cup", 137: "soccer_italy_coppa_italia",
+}
+
+@app.route("/api/odds/by-league/<int:league_id>")
+def get_odds_by_league(league_id):
+    """Get odds for a specific league from The Odds API"""
+    odds_key = LEAGUE_TO_ODDS.get(league_id)
+    if not odds_key:
+        return jsonify({"odds": {}})
+
+    cache_key = f"league_odds_{league_id}"
+    cached = get_cached(cache_key, CACHE_TTL_ODDS)
+    if cached: return jsonify(cached)
+
+    try:
+        resp = requests.get(f"{ODDS_API_BASE}/sports/{odds_key}/odds",
+            params={"apiKey": ODDS_API_KEY, "regions": ODDS_REGIONS, "markets": "h2h,totals", "oddsFormat": "decimal"}, timeout=10)
+        track_api("odds_api")
+        if resp.status_code != 200:
+            return jsonify({"odds": {}})
+
+        # Index odds by team names for easy lookup
+        odds_map = {}
+        for game in resp.json():
+            home = game.get("home_team", "")
+            away = game.get("away_team", "")
+            key = f"{home}_vs_{away}"
+
+            best_odds = {"home": None, "draw": None, "away": None, "over": None, "under": None}
+            for bk in game.get("bookmakers", [])[:1]:  # First bookmaker
+                for mkt in bk.get("markets", []):
+                    if mkt["key"] == "h2h":
+                        for o in mkt["outcomes"]:
+                            if o["name"] == home: best_odds["home"] = o["price"]
+                            elif o["name"] == away: best_odds["away"] = o["price"]
+                            elif o["name"] == "Draw": best_odds["draw"] = o["price"]
+                    elif mkt["key"] == "totals":
+                        for o in mkt["outcomes"]:
+                            if o["name"] == "Over": best_odds["over"] = o["price"]
+                            elif o["name"] == "Under": best_odds["under"] = o["price"]
+
+            odds_map[key] = best_odds
+            # Also index by partial team names for fuzzy matching
+            odds_map[home.lower()] = {**best_odds, "home_team": home, "away_team": away}
+            odds_map[away.lower()] = {**best_odds, "home_team": home, "away_team": away}
+
+        result = {"odds": odds_map, "league_id": league_id}
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except:
+        return jsonify({"odds": {}})
+
 @app.route("/api/calendar/<date>")
 def get_calendar_date(date):
     cache_key = f"calendar_{date}"
