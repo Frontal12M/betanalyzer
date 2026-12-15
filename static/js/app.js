@@ -152,7 +152,7 @@ async function loadPicks(){
     const hlogo=teamLogoUrl(p.home);
     const alogo=teamLogoUrl(p.away);
     const maxProb=Math.max(p.home_prob,p.away_prob,p.draw_prob);
-    return`<div class="analysis-card"><div class="analysis-header"><div class="analysis-match">${hlogo?`<div class="team-logo"><img src="${hlogo}" onerror="this.parentElement.textContent='${p.home.substring(0,3).toUpperCase()}'"></div>`:""}${p.match}${alogo?`<div class="team-logo"><img src="${alogo}" onerror="this.parentElement.textContent='${p.away.substring(0,3).toUpperCase()}'"></div>`:""}</div><span class="conf-badge ${confClass}">${p.confidence}</span></div><div class="analysis-probs"><span class="prob-chip ${p.home_prob===maxProb?'highlight':''}">${p.home_prob}% ${p.home.split(' ').pop()}</span>${p.draw_prob?`<span class="prob-chip ${p.draw_prob===maxProb?'highlight':''}">E${p.draw_prob}%</span>`:""}<span class="prob-chip ${p.away_prob===maxProb?'highlight':''}">${p.away_prob}% ${p.away.split(' ').pop()}</span></div><div class="prob-bar-mini"><div class="prob-bar-fill" style="width:${p.home_prob}%;background:var(--accent)"></div>${p.draw_prob?`<div class="prob-bar-fill" style="width:${p.draw_prob}%;background:var(--text3)"></div>`:""}<div class="prob-bar-fill" style="width:${p.away_prob}%;background:var(--danger)"></div></div><div class="analysis-pick">PICK: ${p.pick} @ ${p.odds_decimal}</div><div class="analysis-odds">${p.sport.toUpperCase()} · ${new Date(p.start_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"})} ${new Date(p.start_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})} · Prob: ${p.probability}%</div></div>`;
+    return`<div class="analysis-card" style="cursor:pointer" onclick="openPickDetail(this)" data-home="${p.home}" data-away="${p.away}" data-time="${p.start_time}" data-sport="${p.sport}" data-pick="${p.pick}" data-odds="${p.odds_decimal}" data-prob="${p.probability}" data-conf="${p.confidence}"><div class="analysis-header"><div class="analysis-match">${hlogo?`<div class="team-logo"><img src="${hlogo}" onerror="this.parentElement.textContent='${p.home.substring(0,3).toUpperCase()}'"></div>`:""}${p.match}${alogo?`<div class="team-logo"><img src="${alogo}" onerror="this.parentElement.textContent='${p.away.substring(0,3).toUpperCase()}'"></div>`:""}</div><span class="conf-badge ${confClass}">${p.confidence}</span></div><div class="analysis-probs"><span class="prob-chip ${p.home_prob===maxProb?'highlight':''}">${p.home_prob}% ${p.home.split(' ').pop()}</span>${p.draw_prob?`<span class="prob-chip ${p.draw_prob===maxProb?'highlight':''}">E${p.draw_prob}%</span>`:""}<span class="prob-chip ${p.away_prob===maxProb?'highlight':''}">${p.away_prob}% ${p.away.split(' ').pop()}</span></div><div class="prob-bar-mini"><div class="prob-bar-fill" style="width:${p.home_prob}%;background:var(--accent)"></div>${p.draw_prob?`<div class="prob-bar-fill" style="width:${p.draw_prob}%;background:var(--text3)"></div>`:""}<div class="prob-bar-fill" style="width:${p.away_prob}%;background:var(--danger)"></div></div><div class="analysis-pick">PICK: ${p.pick} @ ${p.odds_decimal}</div><div class="analysis-odds">${p.sport.toUpperCase()} · ${new Date(p.start_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"})} ${new Date(p.start_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})} · Prob: ${p.probability}%</div></div>`;
   }).join("");
 }
 
@@ -537,7 +537,7 @@ async function loadValueBets(){
   if(!value.length){el.innerHTML='<p style="color:var(--text2);text-align:center;padding:40px;">No hay value bets disponibles</p>';return;}
   el.innerHTML=value.map(p=>{
     const ev=((p.probability/100)*p.odds_decimal-1)*100;
-    return`<div class="analysis-card"><div class="analysis-header"><span class="analysis-match">${p.match}</span><span class="badge badge-green">EV +${ev.toFixed(1)}%</span></div><div class="analysis-pick">${p.pick} @ ${p.odds_decimal}</div><div class="analysis-probs"><span class="prob-chip highlight">${p.probability}% prob real</span><span class="prob-chip">Momio implica ${(100/p.odds_decimal).toFixed(1)}%</span><span class="prob-chip" style="color:var(--accent)">Edge: +${(p.probability-(100/p.odds_decimal)).toFixed(1)}%</span></div><div class="analysis-odds">${p.sport.toUpperCase()} · ${p.confidence.toUpperCase()} · ${new Date(p.start_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"})}</div></div>`;
+    return`<div class="analysis-card" style="cursor:pointer" onclick="openPickDetail(this)" data-home="${p.home}" data-away="${p.away}" data-time="${p.start_time}" data-sport="${p.sport}" data-pick="${p.pick}" data-odds="${p.odds_decimal}" data-prob="${p.probability}" data-conf="${p.confidence}"><div class="analysis-header"><span class="analysis-match">${p.match}</span><span class="badge badge-green">EV +${ev.toFixed(1)}%</span></div><div class="analysis-pick">${p.pick} @ ${p.odds_decimal}</div><div class="analysis-probs"><span class="prob-chip highlight">${p.probability}% prob real</span><span class="prob-chip">Momio implica ${(100/p.odds_decimal).toFixed(1)}%</span><span class="prob-chip" style="color:var(--accent)">Edge: +${(p.probability-(100/p.odds_decimal)).toFixed(1)}%</span></div><div class="analysis-odds">${p.sport.toUpperCase()} · ${p.confidence.toUpperCase()} · ${new Date(p.start_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"})}</div></div>`;
   }).join("");
 }
 
@@ -628,6 +628,67 @@ setTimeout(async () => {
 }, 5000);
 
 // ============ MATCH DETAIL PANEL ============
+
+function openPickDetail(el) {
+  var home = el.dataset.home;
+  var away = el.dataset.away;
+  var time = el.dataset.time;
+  var sport = el.dataset.sport;
+  var pick = el.dataset.pick;
+  var odds = el.dataset.odds;
+  var prob = el.dataset.prob;
+  var conf = el.dataset.conf;
+  var homeLogo = teamLogoUrl(home) || "";
+  var awayLogo = teamLogoUrl(away) || "";
+  var footballSports = ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal"];
+  if (footballSports.indexOf(sport) >= 0) {
+    openMatchDetail(home, away, homeLogo, awayLogo, time, "NS", null, null, sport.toUpperCase(), "");
+    return;
+  }
+  var overlay = document.getElementById("match-detail-overlay");
+  if (!overlay) return;
+  overlay.style.display = "flex";
+  var timeStr = time ? new Date(time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) : "";
+  var dateStr = time ? new Date(time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"}) : "";
+  var confColor = conf==="alta" ? "var(--accent)" : "var(--warning)";
+  var h = '<div class="match-detail-panel">';
+  h += '<button class="match-detail-close" onclick="document.getElementById(\x27match-detail-overlay\x27).style.display=\x27none\x27">✕</button>';
+  h += '<div class="match-hero">';
+  h += '<div class="match-hero-team">';
+  if(homeLogo) h += '<img src="'+homeLogo+'" class="match-hero-logo" onerror="this.style.display=\x27none\x27">';
+  h += '<span class="match-hero-name">'+home+'</span></div>';
+  h += '<div class="match-hero-center"><div class="match-hero-time">'+timeStr+'</div><div class="match-hero-time-label">'+dateStr+'</div></div>';
+  h += '<div class="match-hero-team">';
+  if(awayLogo) h += '<img src="'+awayLogo+'" class="match-hero-logo" onerror="this.style.display=\x27none\x27">';
+  h += '<span class="match-hero-name">'+away+'</span></div></div>';
+  h += '<div style="padding:20px;">';
+  h += '<div style="background:var(--surface);border-radius:12px;padding:16px;margin-bottom:12px;">';
+  h += '<h3 style="color:var(--accent);margin-bottom:12px;">⚡ Prediccion IA</h3>';
+  h += '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text2);">Pick sugerido</span><strong style="color:var(--accent);">'+pick+'</strong></div>';
+  h += '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text2);">Momio</span><strong>@ '+odds+'</strong></div>';
+  h += '<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text2);">Probabilidad</span><strong>'+prob+'%</strong></div>';
+  h += '<div style="display:flex;justify-content:space-between;padding:8px 0;"><span style="color:var(--text2);">Confianza</span><strong style="color:'+confColor+';">'+conf.toUpperCase()+'</strong></div>';
+  h += '</div>';
+  h += '<button onclick="savePickAsTicket(\x27'+home.replace(/'/g,"")+'\x27,\x27'+away.replace(/'/g,"")+'\x27,\x27'+pick.replace(/'/g,"")+'\x27,'+odds+',\x27'+sport+'\x27,\x27'+time+'\x27,'+prob+')" style="width:100%;padding:14px;background:var(--accent);color:var(--bg);border:none;border-radius:10px;font-weight:700;cursor:pointer;font-size:15px;">🎫 Guardar como Ticket</button>';
+  h += '</div></div>';
+  overlay.innerHTML = h;
+}
+
+async function savePickAsTicket(home, away, pick, odds, sport, time, prob) {
+  var resp = await fetch("/api/tickets/save", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      picks: [{pick: pick, match: home + " vs " + away, home: home, away: away, sport: sport, odds_decimal: odds, confidence_score: prob, start_time: time}],
+      amount: 100
+    })
+  }).then(function(r){return r.json()}).catch(function(){return null});
+  if (resp && !resp.error) {
+    document.getElementById("match-detail-overlay").style.display = "none";
+    switchView("history");
+  }
+}
+
 let matchDetailTab = "predicciones";
 
 async function openMatchDetail(homeName, awayName, homeLogo, awayLogo, time, status, homeGoals, awayGoals, league, country) {
