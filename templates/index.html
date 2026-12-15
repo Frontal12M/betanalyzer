@@ -40,6 +40,9 @@
     <a class="sidebar-link" data-view="nba" onclick="switchView('nba')">
       <span class="sidebar-icon">🏀</span> NBA
     </a>
+    <a class="sidebar-link" data-view="nba-rankings" onclick="switchView('nba-rankings')" style="padding-left:40px;font-size:13px;">
+      <span class="sidebar-icon">📊</span> Rankings
+    </a>
     <a class="sidebar-link" data-view="nfl" onclick="switchView('nfl')">
       <span class="sidebar-icon">🏈</span> NFL
     </a>
@@ -204,6 +207,15 @@
     <div id="nflLive" class="grid"></div>
     <div class="view-header" style="margin-top:24px"><h2>Próximos con Odds</h2></div>
     <div id="nflUpcoming"></div>
+  </div>
+
+  <!-- NBA RANKINGS -->
+  <div class="view" id="view-nba-rankings">
+    <div class="view-header">
+      <h1>Rankings defensivos NBA</h1>
+    </div>
+    <p style="color:var(--text2);padding:0 24px 16px;font-size:13px;">Cuánto permite cada equipo a sus rivales. Menor valor permitido = mejor puesto.</p>
+    <div id="nbaRankingsContent"></div>
   </div>
 
   <!-- FUTBOL PARTIDOS -->

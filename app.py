@@ -2352,6 +2352,75 @@ def auto_generate_league_tickets():
     return jsonify({"generated": len(generated), "league": league_name, "tickets": generated})
 
 
+# =============================================================
+# NBA RANKINGS DEFENSIVOS
+# =============================================================
+@app.route("/api/nba/rankings/defensive")
+def nba_defensive_rankings():
+    cache_key = "nba_def_rankings"
+    cached = get_cached(cache_key, CACHE_TTL_STANDINGS)
+    if cached:
+        return jsonify(cached)
+    try:
+        headers = {"x-apisports-key": FOOTBALL_API_KEY}
+        # Get NBA standings which include points data
+        resp = requests.get("https://v2.nba.api-sports.io/standings",
+            headers=headers, params={"league": "standard", "season": "2026-2027"}, timeout=15)
+        track_api("sports_api")
+        if resp.status_code != 200:
+            return jsonify({"error": "No se pudo obtener standings NBA"}), 500
+        data = resp.json()
+        standings = data.get("response", [])
+        teams = []
+        total_pts_allowed = 0
+        count = 0
+        for s in standings:
+            team_name = s.get("team", {}).get("name", "")
+            team_logo = s.get("team", {}).get("logo", "")
+            games_played = (s.get("win", {}).get("total", 0) or 0) + (s.get("loss", {}).get("total", 0) or 0)
+            if games_played == 0:
+                continue
+            pts_scored = s.get("points", {}).get("for", 0) or 0
+            pts_allowed = s.get("points", {}).get("against", 0) or 0
+            ppg_scored = round(pts_scored / games_played, 2) if games_played else 0
+            ppg_allowed = round(pts_allowed / games_played, 2) if games_played else 0
+            wins = s.get("win", {}).get("total", 0) or 0
+            losses = s.get("loss", {}).get("total", 0) or 0
+            conf = s.get("conference", {}).get("name", "")
+            teams.append({
+                "name": team_name,
+                "logo": team_logo,
+                "games": games_played,
+                "wins": wins,
+                "losses": losses,
+                "ppg_scored": ppg_scored,
+                "ppg_allowed": ppg_allowed,
+                "pts_diff": round(ppg_scored - ppg_allowed, 2),
+                "conference": conf
+            })
+            total_pts_allowed += ppg_allowed
+            count += 1
+        # Sort by ppg_allowed ascending (best defense first)
+        teams.sort(key=lambda x: x["ppg_allowed"])
+        # Add rank
+        for i, t in enumerate(teams):
+            t["rank"] = i + 1
+        league_avg = round(total_pts_allowed / count, 2) if count else 0
+        best = teams[0] if teams else None
+        worst = teams[-1] if teams else None
+        result = {
+            "teams": teams,
+            "league_avg": league_avg,
+            "best": best,
+            "worst": worst,
+            "count": len(teams)
+        }
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
 if __name__ == "__main__":
     # Start background auto-resolver
     resolver = threading.Thread(target=auto_resolve_loop, daemon=True)

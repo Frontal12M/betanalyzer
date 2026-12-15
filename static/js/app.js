@@ -67,6 +67,7 @@ function switchView(view){
   else if(view==="ticket"){ if(!leagueTicketMode) generateTicket(); }
   else if(view==="history")loadHistory();
   else if(view==="nba")loadSportView("nba");
+  else if(view==="nba-rankings")loadNbaRankings();
   else if(view==="nfl")loadSportView("nfl");
   else if(view==="futbol-partidos")loadCalendar("futbol");
   else if(view==="futbol-senales")loadSenales();
@@ -1207,6 +1208,114 @@ renderMatchTab = async function(tab) {
 };
 
 // Reset advanced stats when opening new match
+// ============ NBA RANKINGS DEFENSIVOS ============
+async function loadNbaRankings() {
+  const el = document.getElementById("nbaRankingsContent");
+  if (!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Cargando rankings...</p></div>';
+  const data = await api("/api/nba/rankings/defensive");
+  if (!data || data.error || !data.teams || !data.teams.length) {
+    el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">No hay datos de rankings disponibles.</p>';
+    return;
+  }
+
+  const best = data.best || {};
+  const worst = data.worst || {};
+  const avg = data.league_avg || 0;
+
+  let html = '';
+
+  // Top cards: Best Defense, Worst Defense, League Average
+  html += `
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;padding:0 24px 20px;">
+    <div style="background:var(--surface);border:2px solid var(--accent-border);border-radius:16px;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:11px;color:var(--accent);font-weight:700;letter-spacing:1px;">MEJOR DEFENSA</span>
+        <span style="font-size:18px;">🛡️</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        ${best.logo ? `<img src="${best.logo}" style="width:28px;height:28px;" onerror="this.style.display='none'">` : ''}
+        <strong style="font-size:15px;">${best.name || '-'}</strong>
+      </div>
+      <div><span style="font-size:36px;font-weight:800;color:var(--accent);font-family:var(--mono);">${best.ppg_allowed || 0}</span> <span style="font-size:13px;color:var(--text2);">PTS / partido</span></div>
+      <div style="font-size:12px;color:var(--accent);margin-top:6px;">${(best.ppg_allowed - avg).toFixed(2)} vs media de equipos</div>
+    </div>
+    <div style="background:var(--surface);border:2px solid rgba(255,107,107,0.25);border-radius:16px;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:11px;color:var(--danger);font-weight:700;letter-spacing:1px;">DEFENSA MÁS PERMISIVA</span>
+        <span style="font-size:18px;">⚠️</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        ${worst.logo ? `<img src="${worst.logo}" style="width:28px;height:28px;" onerror="this.style.display='none'">` : ''}
+        <strong style="font-size:15px;">${worst.name || '-'}</strong>
+      </div>
+      <div><span style="font-size:36px;font-weight:800;color:var(--danger);font-family:var(--mono);">${worst.ppg_allowed || 0}</span> <span style="font-size:13px;color:var(--text2);">PTS / partido</span></div>
+      <div style="font-size:12px;color:var(--danger);margin-top:6px;">+${(worst.ppg_allowed - avg).toFixed(2)} vs media de equipos</div>
+    </div>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:11px;color:var(--text2);font-weight:700;letter-spacing:1px;">PROMEDIO DE LIGA</span>
+        <span style="font-size:18px;">📊</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <strong style="font-size:15px;">Media de ${data.count} equipos</strong>
+      </div>
+      <div><span style="font-size:36px;font-weight:800;color:var(--text);font-family:var(--mono);">${avg}</span> <span style="font-size:13px;color:var(--text2);">PTS / partido</span></div>
+    </div>
+  </div>`;
+
+  // Rankings table
+  html += `
+  <div style="padding:0 24px;">
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="font-size:15px;font-weight:700;">PTS permitido</h3>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;">
+        <thead>
+          <tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;">
+            <th style="text-align:left;padding:12px 16px;">Puesto</th>
+            <th style="text-align:left;padding:12px;">Equipo</th>
+            <th style="text-align:center;padding:12px;">PTS / partido</th>
+            <th style="text-align:center;padding:12px;">PTS anotados</th>
+            <th style="text-align:center;padding:12px;">Diferencia</th>
+            <th style="text-align:center;padding:12px;">Record</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.teams.map(function(t) {
+            const diffColor = t.ppg_allowed < avg ? 'var(--accent)' : 'var(--danger)';
+            const diff = (t.ppg_allowed - avg).toFixed(1);
+            const diffSign = t.ppg_allowed < avg ? '' : '+';
+            const ptsDiffColor = t.pts_diff > 0 ? 'var(--accent)' : 'var(--danger)';
+            return `<tr style="border-bottom:1px solid var(--border);transition:background 0.15s;" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
+              <td style="padding:10px 16px;font-weight:700;color:var(--text3);">#${t.rank}</td>
+              <td style="padding:10px 12px;">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  ${t.logo ? `<img src="${t.logo}" style="width:24px;height:24px;" onerror="this.style.display='none'">` : ''}
+                  <span style="font-weight:600;">${t.name}</span>
+                  <span style="font-size:10px;color:var(--text3);">${t.conference || ''}</span>
+                </div>
+              </td>
+              <td style="text-align:center;padding:10px 12px;">
+                <span style="font-family:var(--mono);font-weight:800;font-size:16px;color:${diffColor};">${t.ppg_allowed}</span>
+                <div style="font-size:10px;color:${diffColor};">${diffSign}${diff}</div>
+              </td>
+              <td style="text-align:center;padding:10px 12px;font-family:var(--mono);font-weight:600;">${t.ppg_scored}</td>
+              <td style="text-align:center;padding:10px 12px;">
+                <span style="font-family:var(--mono);font-weight:700;color:${ptsDiffColor};">${t.pts_diff > 0 ? '+' : ''}${t.pts_diff}</span>
+              </td>
+              <td style="text-align:center;padding:10px 12px;font-family:var(--mono);font-size:12px;">${t.wins}-${t.losses}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+
+  el.innerHTML = html;
+}
+
 // ============ NBA/NFL MATCH DETAIL PANEL (FutIQ style) ============
 async function openSportMatchDetail(matchId, home, away, startTime, sport) {
   const overlay = document.createElement("div");
