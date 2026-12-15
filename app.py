@@ -2043,9 +2043,12 @@ def auto_generate_league_tickets():
                     for f in new_fixes:
                         if f.get("fixture",{}).get("id") not in existing_ids:
                             fixtures.append(f)
-                if len(fixtures) >= 4:
+                # Count only upcoming (not started) fixtures
+                ns_count = sum(1 for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD",""))
+                if ns_count >= 4:
                     break
-            if len(fixtures) >= 4:
+            ns_count = sum(1 for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD",""))
+            if ns_count >= 4:
                 break
 
         upcoming = [f for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD","")]
