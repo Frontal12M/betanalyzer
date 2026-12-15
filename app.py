@@ -2363,22 +2363,28 @@ def nba_defensive_rankings():
         return jsonify(cached)
     try:
         headers = {"x-apisports-key": FOOTBALL_API_KEY}
-        # Try multiple season formats — API-Sports NBA uses just the year
+        # Try multiple season formats
         standings = []
-        for season in ["2024", "2024-2025"]:
+        debug_seasons = {}
+        for season in ["2026", "2025", "2026-2027", "2025-2026"]:
             try:
                 resp = requests.get("https://v2.nba.api-sports.io/standings",
                     headers=headers, params={"league": "standard", "season": season}, timeout=15)
                 track_api("sports_api")
-                if resp.status_code == 200:
-                    data = resp.json()
-                    standings = data.get("response", [])
+                raw = resp.json() if resp.status_code == 200 else {}
+                results_count = len(raw.get("response", []))
+                debug_seasons[season] = {"status": resp.status_code, "results": results_count}
+                if resp.status_code == 200 and results_count > 0:
+                    standings = raw.get("response", [])
+                    # Save a sample for debug
                     if standings:
-                        break
-            except:
+                        debug_seasons["sample"] = standings[0]
+                    break
+            except Exception as ex:
+                debug_seasons[season] = {"error": str(ex)}
                 continue
         if not standings:
-            return jsonify({"error": "No se pudo obtener standings NBA"}), 500
+            return jsonify({"error": "No data", "debug": debug_seasons})
         teams = []
         total_pts_allowed = 0
         count = 0
@@ -2435,6 +2441,7 @@ def nba_defensive_rankings():
             "league_avg": league_avg,
             "best": best,
             "worst": worst,
+            "debug": debug_seasons,
             "count": len(teams)
         }
         set_cache(cache_key, result)
