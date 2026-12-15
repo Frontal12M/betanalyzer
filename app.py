@@ -2028,14 +2028,23 @@ def auto_generate_league_tickets():
     data = load_tickets()
 
     # Get fixtures for today, tomorrow and day after for this league
+    # Try both season 2025 and 2026 since Copa del Rey etc use calendar year
     try:
         fixtures = []
         for check_date in [today, tomorrow, day_after]:
-            resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
-                headers=headers, params={"date": check_date, "league": league_id}, timeout=15)
-            track_api("sports_api")
-            if resp.status_code == 200:
-                fixtures.extend(resp.json().get("response", []))
+            for season in [2025, 2026]:
+                resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                    headers=headers, params={"date": check_date, "league": league_id, "season": season}, timeout=15)
+                track_api("sports_api")
+                if resp.status_code == 200:
+                    new_fixes = resp.json().get("response", [])
+                    # Avoid duplicates by fixture id
+                    existing_ids = {f.get("fixture",{}).get("id") for f in fixtures}
+                    for f in new_fixes:
+                        if f.get("fixture",{}).get("id") not in existing_ids:
+                            fixtures.append(f)
+                if len(fixtures) >= 4:
+                    break
             if len(fixtures) >= 4:
                 break
 
