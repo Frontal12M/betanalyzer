@@ -2362,78 +2362,75 @@ def nba_defensive_rankings():
     if cached:
         return jsonify(cached)
     try:
-        headers = {"x-apisports-key": FOOTBALL_API_KEY}
-        # Try multiple season formats
-        standings = []
-        debug_seasons = {}
-        for season in ["2026", "2025", "2026-2027", "2025-2026"]:
-            try:
-                resp = requests.get("https://v2.nba.api-sports.io/standings",
-                    headers=headers, params={"league": "standard", "season": season}, timeout=15)
-                track_api("sports_api")
-                raw = resp.json() if resp.status_code == 200 else {}
-                results_count = len(raw.get("response", []))
-                debug_seasons[season] = {"status": resp.status_code, "results": results_count}
-                if resp.status_code == 200 and results_count > 0:
-                    standings = raw.get("response", [])
-                    # Save a sample for debug
-                    if standings:
-                        debug_seasons["sample"] = standings[0]
-                    break
-            except Exception as ex:
-                debug_seasons[season] = {"error": str(ex)}
+        # Use The Odds API scores (completed games) to calculate PPG
+        resp = requests.get(f"{ODDS_API_BASE}/sports/basketball_nba/scores",
+            params={"apiKey": ODDS_API_KEY, "daysFrom": 3}, timeout=15)
+        track_api("odds_api")
+        if resp.status_code != 200:
+            return jsonify({"error": "No se pudo obtener scores NBA"}), 500
+        games = resp.json()
+        # Aggregate points per team
+        team_stats = {}
+        for g in games:
+            if not g.get("completed"):
                 continue
-        if not standings:
-            return jsonify({"error": "No data", "debug": debug_seasons})
+            scores = g.get("scores", [])
+            if not scores or len(scores) < 2:
+                continue
+            # scores is a list of {name, score}
+            home_name = g.get("home_team", "")
+            away_name = g.get("away_team", "")
+            home_score = None
+            away_score = None
+            for sc in scores:
+                if sc.get("name") == home_name:
+                    home_score = int(sc.get("score", 0) or 0)
+                elif sc.get("name") == away_name:
+                    away_score = int(sc.get("score", 0) or 0)
+            if home_score is None or away_score is None or home_score == 0:
+                continue
+            # Home team stats
+            if home_name not in team_stats:
+                team_stats[home_name] = {"scored": [], "allowed": [], "wins": 0, "losses": 0}
+            team_stats[home_name]["scored"].append(home_score)
+            team_stats[home_name]["allowed"].append(away_score)
+            if home_score > away_score:
+                team_stats[home_name]["wins"] += 1
+            else:
+                team_stats[home_name]["losses"] += 1
+            # Away team stats
+            if away_name not in team_stats:
+                team_stats[away_name] = {"scored": [], "allowed": [], "wins": 0, "losses": 0}
+            team_stats[away_name]["scored"].append(away_score)
+            team_stats[away_name]["allowed"].append(home_score)
+            if away_score > home_score:
+                team_stats[away_name]["wins"] += 1
+            else:
+                team_stats[away_name]["losses"] += 1
+        if not team_stats:
+            return jsonify({"error": "No hay resultados recientes de NBA"})
         teams = []
         total_pts_allowed = 0
-        count = 0
-        for s in standings:
-            team_obj = s.get("team", {})
-            team_name = team_obj.get("name", "")
-            team_logo = team_obj.get("logo", "")
-            win_data = s.get("win", {})
-            loss_data = s.get("loss", {})
-            wins = (win_data.get("total", 0) or 0) if isinstance(win_data, dict) else (win_data or 0)
-            losses = (loss_data.get("total", 0) or 0) if isinstance(loss_data, dict) else (loss_data or 0)
-            games_played = wins + losses
-            if games_played == 0:
-                continue
-            pts = s.get("points", {})
-            if isinstance(pts, dict):
-                pts_scored = pts.get("for", 0) or pts.get("scored", 0) or 0
-                pts_allowed = pts.get("against", 0) or pts.get("allowed", 0) or 0
-            else:
-                pts_scored = 0
-                pts_allowed = 0
-            # If totals are large (season totals), divide by games
-            if pts_scored > 300:
-                ppg_scored = round(pts_scored / games_played, 2)
-                ppg_allowed = round(pts_allowed / games_played, 2)
-            else:
-                ppg_scored = round(float(pts_scored), 2)
-                ppg_allowed = round(float(pts_allowed), 2)
-            conf_data = s.get("conference", {})
-            conf = conf_data.get("name", "") if isinstance(conf_data, dict) else str(conf_data or "")
+        for name, st in team_stats.items():
+            gp = len(st["scored"])
+            ppg_scored = round(sum(st["scored"]) / gp, 1) if gp else 0
+            ppg_allowed = round(sum(st["allowed"]) / gp, 1) if gp else 0
             teams.append({
-                "name": team_name,
-                "logo": team_logo,
-                "games": games_played,
-                "wins": wins,
-                "losses": losses,
+                "name": name,
+                "logo": "",
+                "games": gp,
+                "wins": st["wins"],
+                "losses": st["losses"],
                 "ppg_scored": ppg_scored,
                 "ppg_allowed": ppg_allowed,
-                "pts_diff": round(ppg_scored - ppg_allowed, 2),
-                "conference": conf
+                "pts_diff": round(ppg_scored - ppg_allowed, 1)
             })
             total_pts_allowed += ppg_allowed
-            count += 1
-        # Sort by ppg_allowed ascending (best defense first)
+        count = len(teams)
         teams.sort(key=lambda x: x["ppg_allowed"])
-        # Add rank
         for i, t in enumerate(teams):
             t["rank"] = i + 1
-        league_avg = round(total_pts_allowed / count, 2) if count else 0
+        league_avg = round(total_pts_allowed / count, 1) if count else 0
         best = teams[0] if teams else None
         worst = teams[-1] if teams else None
         result = {
@@ -2441,8 +2438,8 @@ def nba_defensive_rankings():
             "league_avg": league_avg,
             "best": best,
             "worst": worst,
-            "debug": debug_seasons,
-            "count": len(teams)
+            "count": count,
+            "source": "The Odds API (últimos 3 días)"
         }
         set_cache(cache_key, result)
         return jsonify(result)
