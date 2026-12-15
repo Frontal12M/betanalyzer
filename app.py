@@ -549,7 +549,9 @@ def get_analysis(sport):
     if cached: return jsonify(cached)
     checks = list(SPORTS.keys()) if sport == "all" else [sport]
     picks = []
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
+    max_future = (now + timedelta(days=2)).isoformat()  # Only next 48 hours
     for s in checks:
         try:
             resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[s]}/odds",
@@ -557,7 +559,8 @@ def get_analysis(sport):
             track_api("odds_api")
             if resp.status_code != 200: continue
             for g in resp.json():
-                if g.get("commence_time", "") <= now: continue
+                ct = g.get("commence_time", "")
+                if ct <= now_iso or ct > max_future: continue
                 a = _analyze(g, s, min_prob=0)
                 if a: picks.append(a)
         except: continue
