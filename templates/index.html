@@ -3,99 +3,255 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BetAnalyzer Pro - Analisis de Apuestas en Vivo</title>
-<meta name="description" content="Analisis de apuestas deportivas en tiempo real">
+<title>BetIQ MX - Analisis de Apuestas Deportivas</title>
+<meta name="description" content="Plataforma de analisis de apuestas deportivas con datos en tiempo real">
 <link rel="stylesheet" href="/static/css/style.css">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body>
 
-<header class="header">
-  <div class="header-inner">
-    <div class="logo">
-      <div class="logo-icon">BA</div>
-      <span class="logo-text">BetAnalyzer Pro</span>
-      <span class="logo-badge">LIVE</span>
-    </div>
-    <div class="header-right">
-      <span class="live-indicator"><span class="live-dot"></span> EN VIVO</span>
-      <span id="clock"></span>
-      <button class="btn-refresh" onclick="refreshAll()">Actualizar</button>
-    </div>
+<!-- SIDEBAR -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="sidebar-logo-icon">BIQ</div>
+    <div class="sidebar-logo-text">BetIQ <span>MX</span></div>
+  </div>
+  <p class="sidebar-tagline">Datos que juegan a tu favor</p>
+
+  <nav class="sidebar-nav">
+    <div class="sidebar-section-label">General</div>
+    <a class="sidebar-link active" data-view="home" onclick="switchView('home')">
+      <span class="sidebar-icon">🏠</span> Inicio
+    </a>
+    <a class="sidebar-link" data-view="picks" onclick="switchView('picks')">
+      <span class="sidebar-icon">🎯</span> Picks IA
+    </a>
+    <a class="sidebar-link" data-view="model" onclick="switchView('model')">
+      <span class="sidebar-icon">📊</span> Resultados del Modelo
+    </a>
+    <a class="sidebar-link" data-view="ticket" onclick="switchView('ticket')">
+      <span class="sidebar-icon">🎟️</span> Mi Ticket
+    </a>
+    <a class="sidebar-link" data-view="history" onclick="switchView('history')">
+      <span class="sidebar-icon">📋</span> Historial
+    </a>
+
+    <div class="sidebar-section-label">Deportes</div>
+    <a class="sidebar-link" data-view="nba" onclick="switchView('nba')">
+      <span class="sidebar-icon">🏀</span> NBA
+    </a>
+    <a class="sidebar-link" data-view="nfl" onclick="switchView('nfl')">
+      <span class="sidebar-icon">🏈</span> NFL
+    </a>
+
+    <div class="sidebar-section-label">Fútbol</div>
+    <a class="sidebar-link" data-view="futbol-partidos" onclick="switchView('futbol-partidos')">
+      <span class="sidebar-icon">⚽</span> Partidos
+    </a>
+    <a class="sidebar-link" data-view="futbol-senales" onclick="switchView('futbol-senales')">
+      <span class="sidebar-icon">📡</span> Señales
+    </a>
+    <a class="sidebar-link" data-view="futbol-value" onclick="switchView('futbol-value')">
+      <span class="sidebar-icon">💎</span> Value Bets
+    </a>
+    <a class="sidebar-link" data-view="standings" onclick="switchView('standings')">
+      <span class="sidebar-icon">🏆</span> Standings
+    </a>
+
+    <div class="sidebar-section-label">Ligas Top</div>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(140)">
+      <span class="sidebar-icon">🇪🇸</span> La Liga
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(39)">
+      <span class="sidebar-icon">🏴󠁧󠁢󠁥󠁮󠁧󠁿</span> Premier League
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(78)">
+      <span class="sidebar-icon">🇩🇪</span> Bundesliga
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(135)">
+      <span class="sidebar-icon">🇮🇹</span> Serie A
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(61)">
+      <span class="sidebar-icon">🇫🇷</span> Ligue 1
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(262)">
+      <span class="sidebar-icon">🇲🇽</span> Liga MX
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(2)">
+      <span class="sidebar-icon">⭐</span> Champions
+    </a>
+    <a class="sidebar-link sidebar-league" onclick="filterCalendarLeague(143)">
+      <span class="sidebar-icon">👑</span> Copa del Rey
+    </a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <a class="sidebar-link" data-view="usage" onclick="switchView('usage')">
+      <span class="sidebar-icon">⚙️</span> API Usage
+    </a>
+  </div>
+</aside>
+
+<!-- MOBILE HEADER -->
+<header class="mobile-header" id="mobileHeader">
+  <button class="hamburger" onclick="toggleSidebar()">☰</button>
+  <span class="mobile-logo">BetIQ MX</span>
+  <div class="mobile-right">
+    <span class="live-indicator"><span class="live-dot"></span> LIVE</span>
+    <span id="clock"></span>
   </div>
 </header>
 
-<nav class="tabs-wrap">
-  <div class="league-tabs" id="league-tabs"></div>
-</nav>
+<!-- OVERLAY for mobile sidebar -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 
-<main class="container">
-  <div id="loading" class="loading"><div class="spinner"></div><p>Cargando datos...</p></div>
+<!-- MAIN CONTENT -->
+<main class="main-content" id="mainContent">
 
-  <section id="section-live" class="hidden">
-    <div class="section-head">
-      <h2>Partidos en Vivo</h2>
-      <span class="badge badge-red"><span class="live-dot"></span> <span id="live-count">0</span> en vivo</span>
+  <!-- HOME VIEW -->
+  <div class="view active" id="view-home">
+    <!-- Banner -->
+    <div class="futiq-banner">
+      <div class="banner-overlay">
+        <div class="banner-content">
+          <div class="banner-calendar" id="calendarStrip"></div>
+          <h1 class="banner-title">BetIQ MX — Estadísticas deportivas</h1>
+          <p class="banner-subtitle" id="bannerDate"></p>
+          <p class="banner-count" id="bannerCount"></p>
+        </div>
+      </div>
     </div>
-    <div class="grid" id="live-games"></div>
-  </section>
-
-  <div class="two-col">
-    <div>
-      <section id="section-analysis" class="hidden">
-        <div class="section-head">
-          <h2>Analisis y Picks</h2>
-          <span class="badge badge-green">IA</span>
-        </div>
-        <div id="analysis-cards"></div>
-      </section>
-
-      <section id="section-ticket" class="hidden">
-        <div class="ticket-box">
-          <div class="ticket-head">
-            <h2 class="ticket-title">Ticket Sugerido</h2>
-            <div style="display:flex;gap:8px;align-items:center">
-              <select id="ticket-legs" onchange="generateTicket()">
-                <option value="2">2 patas</option>
-                <option value="3" selected>3 patas</option>
-                <option value="4">4 patas</option>
-                <option value="5">5 patas</option>
-              </select>
-              <button class="btn-save-ticket" onclick="saveCurrentTicket()">Guardar Ticket</button>
-            </div>
-          </div>
-          <div id="ticket-items"></div>
-          <div id="ticket-summary"></div>
-          <p class="disclaimer">Basado en analisis estadistico. Apuesta responsablemente.</p>
-        </div>
-      </section>
-
-      <section id="section-history">
-        <div class="section-head">
-          <h2>Historial de Tickets</h2>
-          <span class="badge badge-blue" id="history-count">0</span>
-        </div>
-        <div id="ticket-stats"></div>
-        <div id="ticket-history"></div>
-      </section>
-    </div>
-
-    <div>
-      <section id="section-upcoming" class="hidden">
-        <div class="section-head">
-          <h2>Proximos con Odds</h2>
-          <span class="badge badge-blue" id="upcoming-count">0</span>
-        </div>
-        <div id="upcoming-games"></div>
-      </section>
-    </div>
+    <!-- Calendar games by league -->
+    <div id="calendarLeagues" class="calendar-leagues"></div>
   </div>
-</main>
 
-<footer class="footer">
-  <p>BetAnalyzer Pro &copy; 2026 - Analisis estadistico de apuestas deportivas</p>
-  <p>Apuesta responsablemente. Nunca apuestes mas de lo que puedas permitirte perder.</p>
-</footer>
+  <!-- PICKS VIEW -->
+  <div class="view" id="view-picks">
+    <div class="view-header">
+      <h1>Análisis y Picks IA</h1>
+      <span class="badge badge-green">IA</span>
+    </div>
+    <div class="league-filter" id="picksFilter"></div>
+    <div id="picksContent"></div>
+  </div>
+
+  <!-- MODEL VIEW -->
+  <div class="view" id="view-model">
+    <div class="view-header">
+      <h1>Resultados del Modelo</h1>
+      <button class="btn-refresh" onclick="autoTrackPicks()">🔄 Sincronizar</button>
+    </div>
+    <p class="view-subtitle">Seguimiento de aciertos, fallos y rentabilidad · Stake por pick según modelo</p>
+    <div id="modelContent"></div>
+  </div>
+
+  <!-- TICKET VIEW -->
+  <div class="view" id="view-ticket">
+    <div class="view-header">
+      <h1>Ticket Sugerido</h1>
+    </div>
+    <div class="ticket-controls">
+      <select id="ticket-legs" onchange="generateTicket()">
+        <option value="2">2 patas</option>
+        <option value="3" selected>3 patas</option>
+        <option value="4">4 patas</option>
+        <option value="5">5 patas</option>
+      </select>
+      <select id="ticket-sport-filter" onchange="generateTicket()">
+        <option value="all">Todos los deportes</option>
+        <option value="nba">NBA</option>
+        <option value="nfl">NFL</option>
+        <option value="laliga">La Liga</option>
+        <option value="premier">Premier League</option>
+        <option value="ligamx">Liga MX</option>
+        <option value="champions">Champions</option>
+        <option value="copadelrey">Copa del Rey</option>
+      </select>
+      <button class="btn-save-ticket" onclick="saveCurrentTicket()">💾 Guardar Ticket</button>
+      <button class="btn-refresh" onclick="autoGenerateTickets()">🎟️ Auto Tickets</button>
+    </div>
+    <div id="ticketContent"></div>
+  </div>
+
+  <!-- HISTORY VIEW -->
+  <div class="view" id="view-history">
+    <div class="view-header">
+      <h1>Historial de Tickets</h1>
+      <span class="badge badge-blue" id="history-count">0</span>
+    </div>
+    <div id="ticket-stats"></div>
+    <div id="ticket-history"></div>
+  </div>
+
+  <!-- NBA VIEW -->
+  <div class="view" id="view-nba">
+    <div class="view-header">
+      <h1>NBA</h1>
+      <span class="live-indicator"><span class="live-dot"></span> EN VIVO</span>
+    </div>
+    <div id="nbaLive" class="grid"></div>
+    <div class="view-header" style="margin-top:24px"><h2>Próximos con Odds</h2></div>
+    <div id="nbaUpcoming"></div>
+  </div>
+
+  <!-- NFL VIEW -->
+  <div class="view" id="view-nfl">
+    <div class="view-header">
+      <h1>NFL</h1>
+      <span class="live-indicator"><span class="live-dot"></span> EN VIVO</span>
+    </div>
+    <div id="nflLive" class="grid"></div>
+    <div class="view-header" style="margin-top:24px"><h2>Próximos con Odds</h2></div>
+    <div id="nflUpcoming"></div>
+  </div>
+
+  <!-- FUTBOL PARTIDOS -->
+  <div class="view" id="view-futbol-partidos">
+    <div class="futiq-banner">
+      <div class="banner-overlay">
+        <div class="banner-content">
+          <div class="banner-calendar" id="calendarStripFutbol"></div>
+          <h1 class="banner-title">Partidos de Fútbol</h1>
+          <p class="banner-subtitle" id="bannerDateFutbol"></p>
+          <p class="banner-count" id="bannerCountFutbol"></p>
+        </div>
+      </div>
+    </div>
+    <div id="futbolLeagues" class="calendar-leagues"></div>
+  </div>
+
+  <!-- FUTBOL SENALES -->
+  <div class="view" id="view-futbol-senales">
+    <div class="view-header">
+      <h1>Señales de Fútbol</h1>
+      <span class="badge badge-green">IA</span>
+    </div>
+    <div id="senalesContent"></div>
+  </div>
+
+  <!-- VALUE BETS -->
+  <div class="view" id="view-futbol-value">
+    <div class="view-header">
+      <h1>Value Bets</h1>
+      <span class="badge badge-green">IA</span>
+    </div>
+    <div id="valueBetsContent"></div>
+  </div>
+
+  <!-- STANDINGS -->
+  <div class="view" id="view-standings">
+    <div class="view-header"><h1>Standings</h1></div>
+    <div class="league-filter" id="standingsFilter"></div>
+    <div id="standingsContent"></div>
+  </div>
+
+  <!-- USAGE -->
+  <div class="view" id="view-usage">
+    <div class="view-header"><h1>API Usage</h1></div>
+    <div id="usageContent"></div>
+  </div>
+
+</main>
 
 <script src="/static/js/app.js"></script>
 </body>

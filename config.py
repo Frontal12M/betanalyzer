@@ -13,13 +13,17 @@ FOOTBALL_API_BASE = "https://v3.football.api-sports.io"
 
 FOOTBALL_LEAGUES = {
     "laliga": 140, "premier": 39, "seriea": 135,
-    "bundesliga": 78, "ligue1": 61, "ligamx": 262, "champions": 2,
+    "bundesliga": 78, "ligue1": 61, "ligamx": 262, "champions": 2, "copadelrey": 143, "carabao": 48, "copaitalia": 137, "dfbpokal": 529,
 }
 
-# Cache
-CACHE_TTL_LIVE = 30
-CACHE_TTL_UPCOMING = 300
-CACHE_TTL_ODDS = 300
+# Cache TTL (optimizado para estirar planes gratis)
+CACHE_TTL_LIVE = 60          # 60s en vez de 30 — ahorra 50% de requests en vivo
+CACHE_TTL_UPCOMING = 600     # 10 min — los próximos partidos no cambian seguido
+CACHE_TTL_ODDS = 600         # 10 min — odds no cambian cada segundo
+CACHE_TTL_ANALYSIS = 900     # 15 min — picks no necesitan refrescarse tan seguido
+CACHE_TTL_STANDINGS = 3600   # 1 hora — standings cambian 1 vez al día
+CACHE_TTL_RESULTS = 300      # 5 min — resultados recientes
+CACHE_TTL_TEAM = 86400       # 24h — info de equipos casi nunca cambia
 
 # Server
 PORT = int(os.environ.get("PORT", 5000))
@@ -38,6 +42,7 @@ SPORTS = {
     "seriea": "soccer_italy_serie_a",
     "bundesliga": "soccer_germany_bundesliga",
     "champions": "soccer_uefa_champs_league",
+    "copadelrey": "soccer_spain_copa_del_rey",
 }
 
 # Live APIs (API-Sports)
@@ -47,3 +52,6 @@ LIVE_APIS = {
     "nfl": "https://v1.american-football.api-sports.io/games",
     "football": "https://v3.football.api-sports.io/fixtures",
 }
+
+# Auto-resolve: check every 5 minutes for finished games
+AUTO_RESOLVE_INTERVAL = 300
