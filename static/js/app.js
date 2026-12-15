@@ -830,8 +830,10 @@ function renderMatchTab(tab) {
     const hGoals = ha.goals || 0;
     const aGoals = aa.goals || 0;
     const total = hGoals + aGoals;
-    const hProb = total > 0 ? (hGoals / total * 100).toFixed(0) : 50;
-    const aProb = total > 0 ? (aGoals / total * 100).toFixed(0) : 50;
+    // If one team has 0 data, use 50/50 instead of skewed results
+    const hasData = (hGoals > 0 && aGoals > 0) || (h.form && h.form.length > 0 && a.form && a.form.length > 0);
+    const hProb = !hasData ? 50 : total > 0 ? (hGoals / total * 100).toFixed(0) : 50;
+    const aProb = !hasData ? 50 : total > 0 ? (aGoals / total * 100).toFixed(0) : 50;
     el.innerHTML = `
       <div class="match-pred">
         <div class="match-pred-title">🔮 Predicción basada en datos</div>

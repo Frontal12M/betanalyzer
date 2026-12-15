@@ -353,21 +353,34 @@ def _american_to_prob(odds):
 # =============================================================
 # TEAM STATS (API-Football)
 # =============================================================
+def _normalize_team_name(name):
+    """Remove accents and normalize team names for search"""
+    import unicodedata
+    normalized = unicodedata.normalize('NFD', name)
+    ascii_name = ''.join(c for c in normalized if unicodedata.category(c) != 'Mn')
+    return ascii_name
+
 def _search_team(name):
     cache_key = f"team_search_{name}"
     cached = get_cached(cache_key, CACHE_TTL_TEAM)
     if cached: return cached
-    try:
-        resp = requests.get(f"{FOOTBALL_API_BASE}/teams", headers={"x-apisports-key": FOOTBALL_API_KEY},
-            params={"search": name}, timeout=10)
-        track_api("sports_api")
-        if resp.status_code == 200:
-            teams = resp.json().get("response", [])
-            if teams:
-                result = {"id": teams[0]["team"]["id"], "name": teams[0]["team"]["name"], "logo": teams[0]["team"]["logo"]}
-                set_cache(cache_key, result)
-                return result
-    except: pass
+    # Try original name first, then without accents
+    search_names = [name]
+    normalized = _normalize_team_name(name)
+    if normalized != name:
+        search_names.append(normalized)
+    for search_name in search_names:
+        try:
+            resp = requests.get(f"{FOOTBALL_API_BASE}/teams", headers={"x-apisports-key": FOOTBALL_API_KEY},
+                params={"search": search_name}, timeout=10)
+            track_api("sports_api")
+            if resp.status_code == 200:
+                teams = resp.json().get("response", [])
+                if teams:
+                    result = {"id": teams[0]["team"]["id"], "name": teams[0]["team"]["name"], "logo": teams[0]["team"]["logo"]}
+                    set_cache(cache_key, result)
+                    return result
+        except: pass
     return None
 
 def _get_team_fixtures(team_id, last=5):
