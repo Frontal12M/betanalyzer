@@ -592,7 +592,7 @@ async function loadSportView(sport){
           });
           oddsHtml+='</div>';
         }
-        return`<div class="upcoming-card"><div class="upcoming-top"><span class="upcoming-time">${time}</span><span class="upcoming-sport">${sport.toUpperCase()}</span></div><div class="upcoming-teams"><span class="upcoming-team">${logoHtml(sport,g.home.substring(0,3).toUpperCase(),null,g.home)}${g.home}</span><span class="upcoming-vs">VS</span><span class="upcoming-team">${g.away}${logoHtml(sport,g.away.substring(0,3).toUpperCase(),null,g.away)}</span></div>${oddsHtml}</div>`;
+        return`<div class="upcoming-card" style="cursor:pointer" onclick="openSportMatchDetail('${g.id}','${hName}','${aName}','${g.start_time}','${sport}')"><div class="upcoming-top"><span class="upcoming-time">${time}</span><span class="upcoming-sport">${sport.toUpperCase()}</span></div><div class="upcoming-teams"><span class="upcoming-team">${logoHtml(sport,g.home.substring(0,3).toUpperCase(),null,g.home)}${g.home}</span><span class="upcoming-vs">VS</span><span class="upcoming-team">${g.away}${logoHtml(sport,g.away.substring(0,3).toUpperCase(),null,g.away)}</span></div>${oddsHtml}</div>`;
       }).join("");
     }else{upEl.innerHTML='<p style="color:var(--text2);text-align:center;padding:20px;">No hay partidos próximos</p>';}
   }
@@ -1207,6 +1207,236 @@ renderMatchTab = async function(tab) {
 };
 
 // Reset advanced stats when opening new match
+// ============ NBA/NFL MATCH DETAIL PANEL (FutIQ style) ============
+async function openSportMatchDetail(matchId, home, away, startTime, sport) {
+  const overlay = document.createElement("div");
+  overlay.className = "match-overlay";
+  overlay.id = "matchOverlay";
+  overlay.onclick = (e) => { if(e.target === overlay) closeMatchDetail(); };
+
+  const homeLogo = teamLogoUrl(home) || "";
+  const awayLogo = teamLogoUrl(away) || "";
+  const timeStr = startTime ? new Date(startTime).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) : "";
+  const dateStr = startTime ? new Date(startTime).toLocaleDateString("es-MX",{day:"numeric",month:"short",year:"numeric"}) : "";
+  const sportLabel = sport.toUpperCase();
+  const sportIcon = sport==="nba" ? "🏀" : sport==="nfl" ? "🏈" : "🏒";
+
+  overlay.innerHTML = `
+    <div class="match-panel">
+      <button class="match-close" onclick="closeMatchDetail()">✕</button>
+      <div class="match-hero" style="background:linear-gradient(135deg,#0d1117 0%,#1a2332 50%,#0d1117 100%);">
+        <div class="match-hero-status" style="color:var(--accent);font-size:11px;letter-spacing:2px;">${sportLabel} · CENTRO DEL PARTIDO</div>
+        <div style="position:absolute;top:12px;right:16px;font-size:11px;color:var(--text3);">Programado</div>
+        <div class="match-hero-teams">
+          <div class="match-hero-team">
+            ${homeLogo ? `<img src="${homeLogo}" onerror="this.style.display='none'" style="width:72px;height:72px;">` : `<div style="width:72px;height:72px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:var(--text2);margin:0 auto 8px">${home.substring(0,3).toUpperCase()}</div>`}
+            <div class="match-hero-team-name">${home}</div>
+            <div class="match-hero-team-role">Visitante</div>
+          </div>
+          <div class="match-hero-center">
+            <div class="match-hero-time" style="font-size:28px;font-weight:800;">${timeStr}</div>
+            <div class="match-hero-time-label">${dateStr}</div>
+            <div style="font-size:11px;color:var(--text3);margin-top:4px;">Temporada regular</div>
+          </div>
+          <div class="match-hero-team">
+            ${awayLogo ? `<img src="${awayLogo}" onerror="this.style.display='none'" style="width:72px;height:72px;">` : `<div style="width:72px;height:72px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:var(--text2);margin:0 auto 8px">${away.substring(0,3).toUpperCase()}</div>`}
+            <div class="match-hero-team-name">${away}</div>
+            <div class="match-hero-team-role">Local</div>
+          </div>
+        </div>
+      </div>
+      <div class="match-content" id="sportMatchContent">
+        <div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Cargando análisis...</p></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  document.body.style.overflow = "hidden";
+
+  // Fetch odds data
+  const data = await api("/api/match/" + sport + "/" + matchId);
+  const el = document.getElementById("sportMatchContent");
+  if (!el) return;
+
+  if (!data || data.error) {
+    el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">No hay datos disponibles para este partido.</p>';
+    return;
+  }
+
+  // Calculate probabilities from best odds (American to implied probability)
+  function amToProb(am) {
+    if (!am || am === 0) return 0;
+    if (am > 0) return Math.round(100 / (am + 100) * 1000) / 10;
+    return Math.round(Math.abs(am) / (Math.abs(am) + 100) * 1000) / 10;
+  }
+  function amToDec(am) {
+    if (!am || am === 0) return 0;
+    return am > 0 ? Math.round((am/100+1)*100)/100 : Math.round((100/Math.abs(am)+1)*100)/100;
+  }
+  function fmtAm(am) {
+    if (!am) return '-';
+    return am > 0 ? '+'+am : ''+am;
+  }
+
+  const bo = data.best_odds || {};
+  const homeProb = amToProb(bo.home);
+  const awayProb = amToProb(bo.away);
+  const homeDec = amToDec(bo.home);
+  const awayDec = amToDec(bo.away);
+
+  // Find spread and totals from first bookmaker
+  let spreadHome = null, spreadAway = null, totalOver = null, totalUnder = null;
+  const spreads = data.spreads || [];
+  const totals = data.totals || [];
+  if (spreads.length) {
+    spreadHome = spreads.find(s => s.team_name === home || s.team === "home");
+    spreadAway = spreads.find(s => s.team_name === away || s.team === "away");
+  }
+  if (totals.length) {
+    totalOver = totals.find(t => t.type === "Over");
+    totalUnder = totals.find(t => t.type === "Under");
+  }
+
+  // Determine projected spread from probability difference
+  const probDiff = homeProb - awayProb;
+  const projSpread = probDiff > 0 ? -Math.round(probDiff / 5 * 10) / 10 : Math.round(Math.abs(probDiff) / 5 * 10) / 10;
+  const projTeam = probDiff > 0 ? home.split(' ').pop().substring(0,3).toUpperCase() : away.split(' ').pop().substring(0,3).toUpperCase();
+
+  // Build the detail HTML
+  let html = '';
+
+  // === GANADOR DEL PARTIDO ===
+  const homeBarW = Math.max(homeProb, 5);
+  const awayBarW = Math.max(awayProb, 5);
+  html += `
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;margin:16px;">
+    <h3 style="color:var(--text);font-size:15px;font-weight:700;margin-bottom:16px;">${sportIcon} Ganador del partido</h3>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+      <div style="text-align:center;flex:1;">
+        ${homeLogo ? `<img src="${homeLogo}" style="width:36px;height:36px;margin-bottom:6px;" onerror="this.style.display='none'">` : ''}
+        <div style="font-size:12px;color:var(--text2);font-weight:600;">${home.split(' ').pop()}</div>
+        <div style="font-size:32px;font-weight:800;color:${homeProb>awayProb?'var(--accent)':'var(--danger)'};">${homeProb}<span style="font-size:16px;">%</span></div>
+        <div style="font-size:12px;color:var(--text3);">Cuota ${homeDec}</div>
+      </div>
+      <div style="text-align:center;flex:0 0 60px;padding-top:30px;">
+        <div style="font-size:11px;color:var(--text3);">VS</div>
+      </div>
+      <div style="text-align:center;flex:1;">
+        ${awayLogo ? `<img src="${awayLogo}" style="width:36px;height:36px;margin-bottom:6px;" onerror="this.style.display='none'">` : ''}
+        <div style="font-size:12px;color:var(--text2);font-weight:600;">${away.split(' ').pop()}</div>
+        <div style="font-size:32px;font-weight:800;color:${awayProb>homeProb?'var(--accent)':'var(--danger)'};">${awayProb}<span style="font-size:16px;">%</span></div>
+        <div style="font-size:12px;color:var(--text3);">Cuota ${awayDec}</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:3px;margin-top:16px;border-radius:6px;overflow:hidden;">
+      <div style="flex:${homeBarW};height:10px;background:var(--accent);border-radius:6px 0 0 6px;"></div>
+      <div style="flex:${awayBarW};height:10px;background:var(--danger);border-radius:0 6px 6px 0;"></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--text3);">
+      <span>${data.h2h && data.h2h[0] ? data.h2h[0].bookmaker || 'Best Odds' : 'Best Odds'}</span>
+      <span>Momios americanos</span>
+    </div>
+  </div>`;
+
+  // === HÁNDICAP / SPREAD ===
+  if (spreadHome || spreadAway) {
+    const shLine = spreadHome ? spreadHome.line : '';
+    const saLine = spreadAway ? spreadAway.line : '';
+    const shPrice = spreadHome ? spreadHome.price : 0;
+    const saPrice = spreadAway ? spreadAway.price : 0;
+    const shProb = amToProb(shPrice);
+    const saProb = amToProb(saPrice);
+    html += `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;margin:0 16px 16px;">
+      <h3 style="color:var(--text);font-size:15px;font-weight:700;margin-bottom:12px;">📏 Hándicap</h3>
+      <div style="text-align:center;margin-bottom:16px;">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Proyección BetIQ</div>
+        <div style="font-size:24px;font-weight:800;color:var(--accent);">${projTeam} ${projSpread > 0 ? '+' : ''}${projSpread}</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="text-align:center;flex:1;">
+          <div style="font-size:13px;font-weight:700;color:var(--text);">${home.split(' ').pop()}</div>
+          <div style="font-size:11px;color:var(--text3);">${shLine > 0 ? '+' : ''}${shLine}</div>
+          <div style="font-size:24px;font-weight:800;color:${shProb>saProb?'var(--accent)':'var(--text)'};">${shProb}%</div>
+          <button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder('${home.replace(/'/g,"\\'")} ${shLine>0?'+':''}${shLine}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${amToDec(shPrice)},'${startTime}','${sport}')" style="margin-top:6px;padding:6px 16px;">
+            <span class="odds-label">Spread</span><span class="odds-val" style="color:#4dabf7;">${fmtAm(shPrice)}</span>
+          </button>
+        </div>
+        <div style="text-align:center;flex:1;">
+          <div style="font-size:13px;font-weight:700;color:var(--text);">${away.split(' ').pop()}</div>
+          <div style="font-size:11px;color:var(--text3);">${saLine > 0 ? '+' : ''}${saLine}</div>
+          <div style="font-size:24px;font-weight:800;color:${saProb>shProb?'var(--accent)':'var(--text)'};">${saProb}%</div>
+          <button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder('${away.replace(/'/g,"\\'")} ${saLine>0?'+':''}${saLine}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${amToDec(saPrice)},'${startTime}','${sport}')" style="margin-top:6px;padding:6px 16px;">
+            <span class="odds-label">Spread</span><span class="odds-val" style="color:#4dabf7;">${fmtAm(saPrice)}</span>
+          </button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // === TOTAL (OVER/UNDER) ===
+  if (totalOver || totalUnder) {
+    const oLine = totalOver ? totalOver.line : '';
+    const uLine = totalUnder ? totalUnder.line : '';
+    const oPrice = totalOver ? totalOver.price : 0;
+    const uPrice = totalUnder ? totalUnder.price : 0;
+    const oProb = amToProb(oPrice);
+    const uProb = amToProb(uPrice);
+    html += `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;margin:0 16px 16px;">
+      <h3 style="color:var(--text);font-size:15px;font-weight:700;margin-bottom:16px;">🎯 Total de puntos</h3>
+      <div style="text-align:center;margin-bottom:12px;">
+        <div style="font-size:11px;color:var(--text3);">Línea</div>
+        <div style="font-size:28px;font-weight:800;color:var(--text);">${oLine || uLine}</div>
+      </div>
+      <div style="display:flex;gap:12px;justify-content:center;">
+        <button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder('Over ${oLine}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${amToDec(oPrice)},'${startTime}','${sport}')" style="padding:12px 24px;flex:1;max-width:180px;">
+          <span class="odds-label">OVER ${oLine}</span><span class="odds-val" style="color:#ff9f43;font-size:16px;">${fmtAm(oPrice)}</span>
+        </button>
+        <button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder('Under ${uLine}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${amToDec(uPrice)},'${startTime}','${sport}')" style="padding:12px 24px;flex:1;max-width:180px;">
+          <span class="odds-label">UNDER ${uLine}</span><span class="odds-val" style="color:#a29bfe;font-size:16px;">${fmtAm(uPrice)}</span>
+        </button>
+      </div>
+    </div>`;
+  }
+
+  // === MOMIOS POR CASA DE APUESTAS ===
+  if (data.h2h && data.h2h.length > 1) {
+    html += `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;margin:0 16px 16px;">
+      <h3 style="color:var(--text);font-size:15px;font-weight:700;margin-bottom:12px;">📊 Comparar casas de apuestas</h3>
+      <table style="width:100%;font-size:12px;border-collapse:collapse;">
+        <tr style="color:var(--text3);border-bottom:1px solid var(--border);">
+          <th style="text-align:left;padding:8px 4px;">Casa</th>
+          <th style="text-align:center;padding:8px 4px;">${home.split(' ').pop()}</th>
+          <th style="text-align:center;padding:8px 4px;">${away.split(' ').pop()}</th>
+        </tr>
+        ${data.h2h.map(h => `
+          <tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:8px 4px;color:var(--text2);">${h.bookmaker||''}</td>
+            <td style="padding:8px 4px;text-align:center;font-family:var(--mono);font-weight:700;color:${(h.home||0)>0?'var(--accent)':'var(--text)'};">${fmtAm(h.home)}</td>
+            <td style="padding:8px 4px;text-align:center;font-family:var(--mono);font-weight:700;color:${(h.away||0)>0?'var(--accent)':'var(--text)'};">${fmtAm(h.away)}</td>
+          </tr>
+        `).join('')}
+      </table>
+    </div>`;
+  }
+
+  // === GUARDAR COMO TICKET ===
+  html += `
+  <div style="padding:0 16px 20px;">
+    <div style="background:var(--surface);border:1px solid var(--accent-border);border-radius:16px;padding:20px;">
+      <div style="font-weight:700;color:var(--accent);margin-bottom:14px;font-size:14px;">🎫 Agregar al Ticket</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button onclick="addToTicketBuilder('Gana ${home.replace(/'/g,"\\'")}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${homeDec},'${startTime}','${sport}');closeMatchDetail()" style="padding:12px;background:var(--accent);color:var(--bg);border:none;border-radius:10px;font-weight:700;cursor:pointer;font-size:13px;">Gana ${home.split(' ').pop()}<br><span style="font-size:11px;opacity:0.8;">@ ${homeDec}</span></button>
+        <button onclick="addToTicketBuilder('Gana ${away.replace(/'/g,"\\'")}','${home.replace(/'/g,"\\'")}','${away.replace(/'/g,"\\'")}',${awayDec},'${startTime}','${sport}');closeMatchDetail()" style="padding:12px;background:var(--danger);color:white;border:none;border-radius:10px;font-weight:700;cursor:pointer;font-size:13px;">Gana ${away.split(' ').pop()}<br><span style="font-size:11px;opacity:0.8;">@ ${awayDec}</span></button>
+      </div>
+    </div>
+  </div>`;
+
+  el.innerHTML = html;
+}
+
 const _origOpenMatch = openMatchDetail;
 openMatchDetail = async function(...args) {
   window._advancedStats = null;
