@@ -2021,23 +2021,28 @@ def auto_generate_league_tickets():
         return jsonify({"error": "Falta league_id"}), 400
     
     headers = {"x-apisports-key": FOOTBALL_API_KEY}
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    data = load_tickets()
     now = datetime.now(timezone.utc)
-    
-    # Get today's fixtures for this league
+    today = now.strftime("%Y-%m-%d")
+    tomorrow = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+    day_after = (now + timedelta(days=2)).strftime("%Y-%m-%d")
+    data = load_tickets()
+
+    # Get fixtures for today, tomorrow and day after for this league
     try:
-        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
-            headers=headers, params={"date": today, "league": league_id}, timeout=15)
-        track_api("sports_api")
-        if resp.status_code != 200:
-            return jsonify({"error": "No se pudieron obtener fixtures"}), 500
-        
-        fixtures = resp.json().get("response", [])
+        fixtures = []
+        for check_date in [today, tomorrow, day_after]:
+            resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                headers=headers, params={"date": check_date, "league": league_id}, timeout=15)
+            track_api("sports_api")
+            if resp.status_code == 200:
+                fixtures.extend(resp.json().get("response", []))
+            if len(fixtures) >= 4:
+                break
+
         upcoming = [f for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD","")]
-        
+
         if len(upcoming) < 2:
-            return jsonify({"error": f"Solo hay {len(upcoming)} partido(s) por jugar en {league_name}. Se necesitan al menos 2."}), 400
+            return jsonify({"error": f"Solo hay {len(upcoming)} partido(s) proximos en {league_name}. Se necesitan al menos 2."}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
     
