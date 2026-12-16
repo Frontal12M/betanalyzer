@@ -850,9 +850,11 @@ def _resolve_pick_score(pick, scores_cache):
                     else:
                         return None  # Game found but not completed
 
-    # 2. Fallback: API-Football (for Copa del Rey, etc.)
+    # 2. Fallback: API-Football (for Copa del Rey, Women's, etc.)
     football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal"}
-    if sport in football_leagues:
+    # Also try for generic "futbol" or "FUTBOL" or any unrecognized football sport
+    is_football = sport in football_leagues or sport.lower() in ("futbol", "football", "") or "w" in away.lower()[-2:] or "w" in home.lower()[-2:]
+    if is_football:
         cache_key = f"apifootball_scores_{sport}"
         fb_data = scores_cache.get(cache_key)
         if fb_data is None:
@@ -862,26 +864,30 @@ def _resolve_pick_score(pick, scores_cache):
                 yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
                 today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
                 league_id = FOOTBALL_LEAGUES.get(sport)
+                all_fix = []
                 if league_id:
-                    all_fix = []
                     for d in [yesterday, today]:
                         resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
                             headers=headers, params={"league": league_id, "season": 2026, "date": d}, timeout=10)
                         track_api("sports_api")
                         if resp.status_code == 200:
                             all_fix.extend(resp.json().get("response", []))
-                    # Also try without date filter using last param
                     if not all_fix:
                         resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
                             headers=headers, params={"league": league_id, "season": 2026, "last": 20}, timeout=10)
                         track_api("sports_api")
                         if resp.status_code == 200:
                             all_fix = resp.json().get("response", [])
-                    fb_data = all_fix
-                    scores_cache[cache_key] = fb_data
-                else:
-                    fb_data = []
-                    scores_cache[cache_key] = fb_data
+                # If no league_id or no results, search ALL fixtures by date (for Women's, etc.)
+                if not all_fix:
+                    for d in [yesterday, today]:
+                        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                            headers=headers, params={"date": d}, timeout=15)
+                        track_api("sports_api")
+                        if resp.status_code == 200:
+                            all_fix.extend(resp.json().get("response", []))
+                fb_data = all_fix
+                scores_cache[cache_key] = fb_data
             except:
                 fb_data = []
                 scores_cache[cache_key] = fb_data
@@ -932,7 +938,7 @@ def auto_resolve_tickets():
             try:
                 game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
                 now = datetime.now(timezone.utc)
-                if now < game_time + timedelta(hours=3):
+                if now < game_time + timedelta(hours=2):
                     all_resolved = False
                     continue
             except:
@@ -1012,7 +1018,7 @@ def auto_resolve_loop():
                         try:
                             game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
                             now = datetime.now(timezone.utc)
-                            if now < game_time + timedelta(hours=3):
+                            if now < game_time + timedelta(hours=2):
                                 all_resolved = False
                                 continue
                         except:
@@ -1324,7 +1330,7 @@ def resolve_model_picks():
 
         try:
             game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
-            if now < game_time + timedelta(hours=3):
+            if now < game_time + timedelta(hours=2):
                 continue
         except:
             continue
