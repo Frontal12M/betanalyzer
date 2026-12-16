@@ -1,4 +1,4 @@
-import os
+import os, json
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -55,3 +55,7 @@ LIVE_APIS = {
 
 # Auto-resolve: check every 2 minutes for finished games
 AUTO_RESOLVE_INTERVAL = 120
+
+# Telegram Bot
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8611997266:AAFH5Gn4lOqTZQPtzVNskGL83AL7pZc9JpQ")
+TELEGRAM_SUBS_FILE = os.path.join(os.path.dirname(__file__), "telegram_subs.json")

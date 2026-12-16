@@ -12,6 +12,176 @@ app = Flask(__name__)
 CORS(app)
 
 # =============================================================
+# TELEGRAM BOT
+# =============================================================
+def load_telegram_subs():
+    try:
+        with open(TELEGRAM_SUBS_FILE, "r") as f:
+            return json.load(f)
+    except:
+        return {"chat_ids": []}
+
+def save_telegram_subs(data):
+    with open(TELEGRAM_SUBS_FILE, "w") as f:
+        json.dump(data, f)
+
+def telegram_send(chat_id, text):
+    try:
+        requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage",
+            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=10)
+    except:
+        pass
+
+def telegram_broadcast(text):
+    subs = load_telegram_subs()
+    for cid in subs.get("chat_ids", []):
+        telegram_send(cid, text)
+
+def format_ticket_telegram(ticket):
+    picks = ticket.get("picks", [])
+    sport_icons = {"futbol":"\u26BD","nba":"\uD83C\uDFC0","nfl":"\uD83C\uDFC8","nhl":"\uD83C\uDFD2","copadelrey":"\uD83D\uDC51","laliga":"\uD83C\uDDEA\uD83C\uDDF8","premier":"\uD83C\uDFF4","champions":"\u2B50"}
+    text = f"\uD83C\uDFAB <b>BetIQ Bot \u2014 {ticket.get('strategy','Parlay')}</b> ({len(picks)} patas)\n\n"
+    for p in picks:
+        icon = sport_icons.get(p.get("sport",""), "\u26BD")
+        text += f"{icon} <b>{p.get('pick','')}</b>\n"
+        text += f"    {p.get('match', p.get('home','') + ' vs ' + p.get('away',''))}\n"
+        if p.get("start_time"):
+            try:
+                dt = datetime.fromisoformat(p["start_time"].replace("Z","+00:00"))
+                text += f"    \u23F0 {dt.strftime('%d/%m %H:%M')} UTC\n"
+            except:
+                pass
+        text += "\n"
+    text += f"\uD83D\uDCCA Momio: <b>@{ticket.get('combined_odds','-')}</b>\n"
+    text += f"\uD83D\uDCB0 Apuesta: ${ticket.get('amount',100)} \u2192 Retorno: <b>${round(ticket.get('amount',100) * ticket.get('combined_odds',1))}</b>\n"
+    text += f"\n\uD83E\uDD16 <i>BetIQ MX \u2014 apuestas.floresdevlab.com</i>"
+    return text
+
+@app.route("/api/telegram/webhook", methods=["POST"])
+def telegram_webhook():
+    """Receive messages from Telegram"""
+    data = request.json or {}
+    message = data.get("message", {})
+    chat_id = message.get("chat", {}).get("id")
+    text = message.get("text", "").strip()
+    first_name = message.get("from", {}).get("first_name", "")
+
+    if not chat_id:
+        return jsonify({"ok": True})
+
+    # /start — subscribe to picks
+    if text == "/start":
+        subs = load_telegram_subs()
+        if chat_id not in subs["chat_ids"]:
+            subs["chat_ids"].append(chat_id)
+            save_telegram_subs(subs)
+        telegram_send(chat_id, f"\uD83E\uDD16 \u00A1Hola {first_name}! Bienvenido a <b>BetIQ MX Bot</b>\n\n"
+            "\u26BD Te enviar\u00E9 picks y resultados autom\u00E1ticamente.\n\n"
+            "<b>Comandos:</b>\n"
+            "/picks \u2014 Ver picks del d\u00EDa\n"
+            "/bot \u2014 Generar parlays con IA\n"
+            "/stats \u2014 Tu rendimiento\n"
+            "/historial \u2014 \u00DAltimos 5 tickets")
+        return jsonify({"ok": True})
+
+    # /picks — today's analysis picks
+    if text == "/picks":
+        try:
+            with app.test_request_context():
+                resp = get_analysis("all")
+                picks_data = resp.get_json() if hasattr(resp, 'get_json') else {}
+            picks = picks_data.get("picks", [])[:8]
+            if picks:
+                msg = "\uD83C\uDFAF <b>Picks del d\u00EDa</b>\n\n"
+                for p in picks:
+                    conf_emoji = "\uD83D\uDFE2" if p.get("confidence") == "alta" else "\uD83D\uDFE1" if p.get("confidence") == "media" else "\uD83D\uDD34"
+                    msg += f"{conf_emoji} <b>{p['pick']}</b> @ {p['odds_decimal']}\n"
+                    msg += f"    {p['match']} \u00B7 {p.get('sport','').upper()}\n"
+                    msg += f"    Prob: {p.get('probability',0)}%\n\n"
+                telegram_send(chat_id, msg)
+            else:
+                telegram_send(chat_id, "\u274C No hay picks disponibles ahora. Intenta m\u00E1s tarde.")
+        except Exception as e:
+            telegram_send(chat_id, f"\u274C Error: {str(e)[:100]}")
+        return jsonify({"ok": True})
+
+    # /bot — generate parlays
+    if text == "/bot":
+        try:
+            with app.test_request_context():
+                resp = bot_generate_parlays()
+                result = resp.get_json() if hasattr(resp, 'get_json') else {}
+            generated = result.get("generated", 0)
+            tickets = result.get("tickets", [])
+            if generated > 0:
+                telegram_send(chat_id, f"\uD83E\uDD16 <b>Bot gener\u00F3 {generated} parlays</b>\n")
+                for t in tickets[:5]:
+                    telegram_send(chat_id, format_ticket_telegram(t))
+            else:
+                telegram_send(chat_id, "\u274C No hay suficientes picks para generar parlays ahora.")
+        except Exception as e:
+            telegram_send(chat_id, f"\u274C Error: {str(e)[:100]}")
+        return jsonify({"ok": True})
+
+    # /stats — performance stats
+    if text == "/stats":
+        try:
+            data_t = load_tickets()
+            tickets = data_t.get("tickets", [])
+            won = len([t for t in tickets if t.get("status") == "won"])
+            lost = len([t for t in tickets if t.get("status") == "lost"])
+            pending = len([t for t in tickets if t.get("status") == "pending"])
+            total_bet = sum(t.get("amount", 100) for t in tickets if t.get("status") in ("won","lost"))
+            total_payout = sum(t.get("payout", 0) for t in tickets if t.get("status") == "won")
+            roi = round((total_payout - total_bet) / total_bet * 100, 1) if total_bet else 0
+            wr = round(won / (won + lost) * 100, 1) if (won + lost) else 0
+            msg = "\uD83D\uDCCA <b>Mi Rendimiento</b>\n\n"
+            msg += f"\u2705 Ganados: <b>{won}</b>\n"
+            msg += f"\u274C Perdidos: <b>{lost}</b>\n"
+            msg += f"\u23F3 Pendientes: <b>{pending}</b>\n"
+            msg += f"\uD83C\uDFAF Win Rate: <b>{wr}%</b>\n"
+            msg += f"\uD83D\uDCB0 ROI: <b>{'+' if roi >= 0 else ''}{roi}%</b>\n"
+            msg += f"\uD83D\uDCB5 Profit: <b>${round(total_payout - total_bet, 2)}</b>"
+            telegram_send(chat_id, msg)
+        except Exception as e:
+            telegram_send(chat_id, f"\u274C Error: {str(e)[:100]}")
+        return jsonify({"ok": True})
+
+    # /historial — last 5 tickets
+    if text == "/historial":
+        try:
+            data_t = load_tickets()
+            tickets = sorted(data_t.get("tickets", []), key=lambda x: x.get("id", 0), reverse=True)[:5]
+            if tickets:
+                for t in tickets:
+                    status_icon = "\u2705" if t.get("status") == "won" else "\u274C" if t.get("status") == "lost" else "\u23F3"
+                    msg = f"{status_icon} <b>Ticket #{t['id']}</b> {t.get('strategy','')}\n"
+                    for p in t.get("picks", []):
+                        result_txt = f" \u2192 {p['result']}" if p.get("result") else ""
+                        msg += f"  \u2022 {p.get('pick','')}{result_txt}\n"
+                    msg += f"Momio: @{t.get('combined_odds','-')} \u00B7 ${t.get('amount',100)} \u2192 ${t.get('payout',0)}"
+                    telegram_send(chat_id, msg)
+            else:
+                telegram_send(chat_id, "No hay tickets en el historial.")
+        except Exception as e:
+            telegram_send(chat_id, f"\u274C Error: {str(e)[:100]}")
+        return jsonify({"ok": True})
+
+    # Unknown command
+    telegram_send(chat_id, "\uD83E\uDD16 Comandos disponibles:\n/picks \u2014 Picks del d\u00EDa\n/bot \u2014 Generar parlays\n/stats \u2014 Tu rendimiento\n/historial \u2014 \u00DAltimos tickets")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/telegram/setup", methods=["POST"])
+def telegram_setup():
+    """Set up Telegram webhook"""
+    webhook_url = request.json.get("url", f"https://apuestas.floresdevlab.com/api/telegram/webhook")
+    resp = requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/setWebhook",
+        json={"url": webhook_url}, timeout=10)
+    return jsonify(resp.json())
+
+
+# =============================================================
 # TICKET TRACKING DATABASE (JSON file)
 # =============================================================
 TICKETS_FILE = os.path.join(os.path.dirname(__file__), "tickets.json")
@@ -1046,6 +1216,13 @@ def auto_resolve_loop():
                         ticket["resolved_at"] = datetime.now(timezone.utc).isoformat()
                         any_changed = True
                         print(f"[Auto-resolve] Ticket #{ticket['id']} -> {ticket['status']}")
+                        # Notify Telegram
+                        try:
+                            icon = "\u2705" if ticket["status"] == "won" else "\u274C"
+                            payout_txt = f" \u2192 <b>${ticket.get('payout',0)}</b>" if ticket["status"] == "won" else ""
+                            telegram_broadcast(f"{icon} <b>Ticket #{ticket['id']} {ticket['status'].upper()}</b>{payout_txt}\n{' \u00B7 '.join(p.get('pick','') for p in ticket.get('picks',[]))}")
+                        except:
+                            pass
 
                 if any_changed:
                     save_tickets(data)
