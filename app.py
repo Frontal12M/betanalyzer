@@ -3383,15 +3383,19 @@ def get_us_team_form(sport, team_name):
         return jsonify(cached)
 
     try:
+        # Use more days to get enough games (NBA teams play ~3-4 games/week)
         resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-            params={"apiKey": ODDS_API_KEY, "daysFrom": 3}, timeout=15)
+            params={"apiKey": ODDS_API_KEY, "daysFrom": 10}, timeout=15)
         track_api("odds_api")
         if resp.status_code != 200:
             return jsonify({"error": "No se pudieron obtener scores"}), 500
 
         games = resp.json()
-        team_lower = team_name.lower()
+        team_lower = team_name.lower().strip()
         matches = []
+
+        # Build common abbreviations/aliases for matching
+        team_words = team_lower.split()
 
         for g in games:
             if not g.get("completed"):
@@ -3399,17 +3403,30 @@ def get_us_team_form(sport, team_name):
             home = g.get("home_team", "")
             away = g.get("away_team", "")
 
-            # Check if this team played
-            is_home = home.lower() == team_lower
-            is_away = away.lower() == team_lower
-            if not is_home and not is_away:
-                # Fuzzy match
-                if team_lower in home.lower():
-                    is_home = True
-                elif team_lower in away.lower():
-                    is_away = True
-                else:
-                    continue
+            # Check if this team played — multiple matching strategies
+            is_home = False
+            is_away = False
+
+            home_lower = home.lower()
+            away_lower = away.lower()
+
+            # Exact match
+            if home_lower == team_lower:
+                is_home = True
+            elif away_lower == team_lower:
+                is_away = True
+            # Contains match (e.g. "Pacers" matches "Indiana Pacers")
+            elif team_lower in home_lower or home_lower in team_lower:
+                is_home = True
+            elif team_lower in away_lower or away_lower in team_lower:
+                is_away = True
+            # Last word match (e.g. "Pacers" in "Indiana Pacers")
+            elif any(w in home_lower.split() for w in team_words if len(w) > 3):
+                is_home = True
+            elif any(w in away_lower.split() for w in team_words if len(w) > 3):
+                is_away = True
+            else:
+                continue
 
             scores = g.get("scores", [])
             if not scores or len(scores) < 2:
