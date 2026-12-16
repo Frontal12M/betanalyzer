@@ -1009,9 +1009,8 @@ def get_today_games():
                     "time": fdate,
                 })
 
-            # Sort by number of games (most popular leagues first)
-            # Priority leagues appear first
-            PRIORITY_LEAGUES = {140, 39, 135, 78, 61, 262, 2, 143, 48, 137}  # LaLiga, Premier, SerieA, Bundesliga, Ligue1, LigaMX, Champions, CdR, Carabao, CoppaItalia
+            # Priority leagues first, then the rest
+            PRIORITY_LEAGUES = set(FOOTBALL_LEAGUES.values())
             leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["id"] in PRIORITY_LEAGUES else 1, -len(x["games"])))
     except Exception as e:
         print(f"[Calendar error] {e}")
@@ -1122,8 +1121,8 @@ def get_calendar_date(date):
                     "time": fdate,
                 })
 
-            # Priority leagues appear first
-            PRIORITY_LEAGUES = {140, 39, 135, 78, 61, 262, 2, 143, 48, 137}  # LaLiga, Premier, SerieA, Bundesliga, Ligue1, LigaMX, Champions, CdR, Carabao, CoppaItalia
+            # Priority leagues first, then the rest
+            PRIORITY_LEAGUES = set(FOOTBALL_LEAGUES.values())
             leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["id"] in PRIORITY_LEAGUES else 1, -len(x["games"])))
     except Exception as e:
         print(f"[Calendar error] {e}")

@@ -321,6 +321,8 @@ select{background:var(--surface2);color:var(--text);border:1px solid var(--borde
 @media(max-width:600px){.match-panel{margin:10px;max-height:95vh;}.match-hero-team img{width:56px;height:56px;}.match-hero-time{font-size:22px;}}
 
 /* Odds buttons in calendar */
+.cal-ticket-btn{background:var(--accent);color:var(--bg);border:none;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;margin-left:auto;margin-right:8px;transition:all .2s;white-space:nowrap;}
+.cal-ticket-btn:hover{background:#00b894;transform:scale(1.05);}
 .cal-odds{display:flex;gap:4px;justify-content:center;padding:6px 0 2px;flex-wrap:wrap;}
 .odds-btn{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;min-width:48px;transition:all .2s;}
 .odds-btn:hover{border-color:var(--accent);background:rgba(0,212,170,0.1);}

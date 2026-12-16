@@ -171,7 +171,9 @@ async function loadCalendar(mode){
           '<div class="cal-team-home">'+(g.home_logo?'<img src="'+g.home_logo+'" class="cal-logo" onerror="this.style.display=\'none\'">':'')+' <span>'+g.home+'</span></div>'+sc+
           '<div class="cal-team-away"><span>'+g.away+'</span>'+(g.away_logo?'<img src="'+g.away_logo+'" class="cal-logo" onerror="this.style.display=\'none\'">':'')+'</div>'+oddsHtml+'</div>';
       }).join("");
-      return '<div class="cal-league"><div class="cal-league-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">'+(league.flag?'<img src="'+league.flag+'" class="cal-flag" onerror="this.style.display=\'none\'">':'')+(league.logo?'<img src="'+league.logo+'" class="cal-league-logo" onerror="this.style.display=\'none\'">':'')+' <span class="cal-league-name">'+league.name+'</span><span class="cal-league-country">'+league.country+'</span><span class="cal-league-count">'+league.games.length+'</span><span class="cal-chevron">\u25BC</span></div><div class="cal-games">'+games+'</div></div>';
+      var upcomingCount = league.games.filter(function(gg){return ["NS","TBD",""].indexOf(gg.status)>=0;}).length;
+      var ticketBtn = upcomingCount >= 2 ? '<button class="cal-ticket-btn" onclick="event.stopPropagation();calLeagueTicket('+league.id+',\''+league.name.replace(/'/g,"\\'")+'\')" title="Generar ticket IA para '+league.name+'">\uD83C\uDFAB Ticket IA</button>' : '';
+      return '<div class="cal-league"><div class="cal-league-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">'+(league.flag?'<img src="'+league.flag+'" class="cal-flag" onerror="this.style.display=\'none\'">':'')+(league.logo?'<img src="'+league.logo+'" class="cal-league-logo" onerror="this.style.display=\'none\'">':'')+' <span class="cal-league-name">'+league.name+'</span><span class="cal-league-country">'+league.country+'</span><span class="cal-league-count">'+league.games.length+'</span>'+ticketBtn+'<span class="cal-chevron">\u25BC</span></div><div class="cal-games">'+games+'</div></div>';
     }).join("");
   }
 
@@ -1208,6 +1210,66 @@ renderMatchTab = async function(tab) {
 };
 
 // Reset advanced stats when opening new match
+// ============ GENERAR TICKET IA DESDE CALENDARIO ============
+async function calLeagueTicket(leagueId, leagueName) {
+  // Show loading toast
+  var toast = document.createElement("div");
+  toast.id = "calTicketToast";
+  toast.style.cssText = "position:fixed;top:20px;right:20px;background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:16px 24px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);display:flex;align-items:center;gap:12px;";
+  toast.innerHTML = '<div class="spinner" style="width:20px;height:20px;border-width:2px;"></div><span style="color:var(--accent);font-weight:600;">Analizando ' + leagueName + '...</span>';
+  document.body.appendChild(toast);
+
+  var data = await fetch("/api/tickets/auto-generate-league", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({league_id: leagueId, legs: 4})
+  }).then(function(r){return r.json()}).catch(function(){return null});
+
+  var el = document.getElementById("calTicketToast");
+  if (el) el.remove();
+
+  if (!data || data.error || !data.tickets || !data.tickets.length) {
+    // Show error toast
+    var errToast = document.createElement("div");
+    errToast.style.cssText = "position:fixed;top:20px;right:20px;background:var(--surface);border:2px solid var(--danger);border-radius:12px;padding:16px 24px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);";
+    errToast.innerHTML = '<span style="color:var(--danger);font-weight:600;">No hay suficientes partidos de ' + leagueName + ' para generar ticket</span>';
+    document.body.appendChild(errToast);
+    setTimeout(function(){errToast.remove()}, 3000);
+    return;
+  }
+
+  // Show ticket in floating panel
+  var panel = document.getElementById("ticketBuilderFloat");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "ticketBuilderFloat";
+    panel.style.cssText = "position:fixed;bottom:20px;right:20px;background:var(--surface);border:2px solid var(--accent);border-radius:16px;padding:16px;width:360px;max-height:500px;overflow-y:auto;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);";
+    document.body.appendChild(panel);
+  }
+
+  var t = data.tickets[0];
+  var h = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
+  h += '<strong style="color:var(--accent);">🎫 ' + leagueName + ' — ' + (t.type||"Parlay") + '</strong>';
+  h += '<button onclick="document.getElementById(\'ticketBuilderFloat\').remove()" style="background:none;border:none;color:var(--text2);cursor:pointer;font-size:18px;">✕</button></div>';
+
+  (t.picks || []).forEach(function(p) {
+    var confColor = p.confidence_score >= 70 ? 'var(--accent)' : p.confidence_score >= 50 ? 'var(--warning)' : 'var(--danger)';
+    h += '<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+    h += '<div style="display:flex;justify-content:space-between;"><strong>' + p.pick + '</strong><span style="font-family:var(--mono);color:var(--accent);">@' + p.odds_decimal + '</span></div>';
+    h += '<div style="display:flex;justify-content:space-between;color:var(--text2);font-size:11px;margin-top:2px;"><span>' + p.match + '</span><span style="color:' + confColor + ';">' + p.confidence_score + '%</span></div>';
+    h += '</div>';
+  });
+
+  h += '<div style="margin-top:12px;display:flex;justify-content:space-between;font-size:14px;">';
+  h += '<span>Momio combinado: <strong style="color:var(--accent);font-family:var(--mono);">@' + t.combined_odds + '</strong></span>';
+  h += '<span>Retorno: <strong style="color:var(--accent);font-family:var(--mono);">$' + Math.round(100 * t.combined_odds) + '</strong></span></div>';
+  h += '<div style="font-size:11px;color:var(--text2);margin-top:4px;">' + (t.picks||[]).length + ' picks · $100 apuesta</div>';
+
+  h += '<button onclick="switchView(\'history\')" style="width:100%;margin-top:12px;padding:12px;background:var(--accent);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px;">Ver en Historial</button>';
+
+  panel.innerHTML = h;
+}
+
 // ============ NBA RANKINGS DEFENSIVOS ============
 async function loadNbaRankings() {
   const el = document.getElementById("nbaRankingsContent");
