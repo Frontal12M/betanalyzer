@@ -73,6 +73,7 @@ function switchView(view){
   else if(view==="futbol-senales")loadSenales();
   else if(view==="futbol-value")loadValueBets();
   else if(view==="standings")loadStandings();
+  else if(view==="tracker")loadTracker();
   else if(view==="usage")loadUsage();
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
@@ -822,11 +823,14 @@ function openPickDetail(el) {
 
 async function saveMatchPickAsTicket(pick, home, away) {
   var info = window._matchInfo || {};
+  // Map league display name to sport key for auto-resolver
+  var leagueToKey = {"LA LIGA":"laliga","LALIGA":"laliga","PREMIER":"premier","PREMIER LEAGUE":"premier","SERIE A":"seriea","BUNDESLIGA":"bundesliga","LIGUE 1":"ligue1","LIGA MX":"ligamx","CHAMPIONS":"champions","CHAMPIONS LEAGUE":"champions","UEFA CHAMPIONS LEAGUE":"champions","COPA DEL REY":"copadelrey","CARABAO":"carabao","CARABAO CUP":"carabao","COPPA ITALIA":"copaitalia","COPA ITALIA":"copaitalia","DFB POKAL":"dfbpokal","NFL":"nfl","NBA":"nba","NHL":"nhl","MLS":"mls"};
+  var sportKey = leagueToKey[(info.league||"").toUpperCase()] || info.league || "futbol";
   var resp = await fetch("/api/tickets/save", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
-      picks: [{pick: pick, match: home + " vs " + away, home: home, away: away, sport: info.league || "futbol", odds_decimal: 1.5, confidence_score: 70, start_time: info.time || ""}],
+      picks: [{pick: pick, match: home + " vs " + away, home: home, away: away, sport: sportKey, odds_decimal: 1.5, confidence_score: 70, start_time: info.time || ""}],
       amount: 100
     })
   }).then(function(r){return r.json()}).catch(function(){return null});
@@ -1210,6 +1214,88 @@ renderMatchTab = async function(tab) {
 };
 
 // Reset advanced stats when opening new match
+// ============ TRACKER DE RENDIMIENTO ============
+async function loadTracker() {
+  var el = document.getElementById("trackerContent");
+  if (!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Analizando tu historial...</p></div>';
+  var data = await api("/api/stats/tracker");
+  if (!data || data.error) {
+    el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">' + (data && data.error || 'Error cargando stats') + '</p>';
+    return;
+  }
+
+  var o = data.overview || {};
+  var kelly = data.kelly || {};
+  var roiColor = o.roi >= 0 ? 'var(--accent)' : 'var(--danger)';
+  var profitColor = o.net_profit >= 0 ? 'var(--accent)' : 'var(--danger)';
+
+  var html = '';
+
+  // Overview cards
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;padding:0 24px 20px;">';
+  html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;text-align:center;"><div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;margin-bottom:8px;">TICKETS</div><div style="font-size:36px;font-weight:800;font-family:var(--mono);color:var(--text);">' + o.total_tickets + '</div><div style="font-size:12px;color:var(--text2);margin-top:4px;">' + o.won + ' ganados · ' + o.lost + ' perdidos · ' + o.pending + ' pendientes</div></div>';
+  html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;text-align:center;"><div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;margin-bottom:8px;">HIT RATE</div><div style="font-size:36px;font-weight:800;font-family:var(--mono);color:' + (o.hit_rate >= 50 ? 'var(--accent)' : 'var(--danger)') + ';">' + o.hit_rate + '%</div><div style="font-size:12px;color:var(--text2);margin-top:4px;">' + (o.won + o.lost) + ' resueltos de ' + o.total_tickets + '</div></div>';
+  html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;text-align:center;"><div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;margin-bottom:8px;">ROI</div><div style="font-size:36px;font-weight:800;font-family:var(--mono);color:' + roiColor + ';">' + (o.roi > 0 ? '+' : '') + o.roi + '%</div><div style="font-size:12px;color:' + profitColor + ';margin-top:4px;">' + (o.net_profit >= 0 ? '+' : '') + '$' + o.net_profit + ' neto</div></div>';
+  html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;text-align:center;"><div style="font-size:11px;color:var(--text3);font-weight:700;letter-spacing:1px;margin-bottom:8px;">KELLY CRITERION</div><div style="font-size:36px;font-weight:800;font-family:var(--mono);color:var(--accent);">' + kelly.kelly_pct + '%</div><div style="font-size:12px;color:var(--text2);margin-top:4px;">Apostar $' + kelly.recommended_bet + ' por ticket</div></div>';
+  html += '</div>';
+
+  // By Sport
+  var sports = data.by_sport || {};
+  var sportNames = {nfl:"🏈 NFL",nba:"🏀 NBA",laliga:"🇪🇸 La Liga",premier:"🏴 Premier",champions:"⭐ Champions",copadelrey:"👑 Copa del Rey",bundesliga:"🇩🇪 Bundesliga",seriea:"🇮🇹 Serie A",ligamx:"🇲🇽 Liga MX",ligue1:"🇫🇷 Ligue 1"};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">📊 Rendimiento por Deporte / Liga</h3></div>';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;"><th style="text-align:left;padding:12px 16px;">Deporte</th><th style="text-align:center;padding:12px;">Picks</th><th style="text-align:center;padding:12px;">Ganados</th><th style="text-align:center;padding:12px;">Perdidos</th><th style="text-align:center;padding:12px;">Hit Rate</th><th style="text-align:center;padding:12px;">Odds Prom</th></tr></thead><tbody>';
+  for (var sk in sports) {
+    var sp = sports[sk];
+    var hrColor = sp.hit_rate >= 60 ? 'var(--accent)' : sp.hit_rate >= 40 ? 'var(--warning)' : 'var(--danger)';
+    html += '<tr style="border-bottom:1px solid var(--border);" onmouseover="this.style.background=\'var(--surface2)\'" onmouseout="this.style.background=\'\'">';
+    html += '<td style="padding:10px 16px;font-weight:600;">' + (sportNames[sk] || sk) + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);">' + sp.total + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);color:var(--accent);">' + sp.won + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);color:var(--danger);">' + sp.lost + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:800;color:' + hrColor + ';">' + sp.hit_rate + '%</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);">@' + sp.avg_odds + '</td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table></div></div>';
+
+  // By Confidence
+  var confs = data.by_confidence || {};
+  var confNames = {alta:"🟢 Alta",media:"🟡 Media",baja:"🔴 Baja"};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">🎯 Rendimiento por Confianza</h3></div>';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;"><th style="text-align:left;padding:12px 16px;">Nivel</th><th style="text-align:center;padding:12px;">Picks</th><th style="text-align:center;padding:12px;">Ganados</th><th style="text-align:center;padding:12px;">Perdidos</th><th style="text-align:center;padding:12px;">Hit Rate</th></tr></thead><tbody>';
+  for (var ck in confs) {
+    var cc = confs[ck];
+    var chrColor = cc.hit_rate >= 60 ? 'var(--accent)' : cc.hit_rate >= 40 ? 'var(--warning)' : 'var(--danger)';
+    html += '<tr style="border-bottom:1px solid var(--border);"><td style="padding:10px 16px;font-weight:600;">' + (confNames[ck] || ck) + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);">' + cc.total + '</td><td style="text-align:center;padding:10px;color:var(--accent);font-family:var(--mono);">' + cc.won + '</td><td style="text-align:center;padding:10px;color:var(--danger);font-family:var(--mono);">' + cc.lost + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:800;color:' + chrColor + ';">' + cc.hit_rate + '%</td></tr>';
+  }
+  html += '</tbody></table></div></div>';
+
+  // By Strategy
+  var strats = data.by_strategy || {};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">🧠 Rendimiento por Estrategia</h3></div>';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;"><th style="text-align:left;padding:12px 16px;">Estrategia</th><th style="text-align:center;padding:12px;">Tickets</th><th style="text-align:center;padding:12px;">Hit Rate</th><th style="text-align:center;padding:12px;">Apostado</th><th style="text-align:center;padding:12px;">Ganado</th><th style="text-align:center;padding:12px;">ROI</th></tr></thead><tbody>';
+  for (var stk in strats) {
+    var st = strats[stk];
+    var strColor = st.roi >= 0 ? 'var(--accent)' : 'var(--danger)';
+    html += '<tr style="border-bottom:1px solid var(--border);"><td style="padding:10px 16px;font-weight:600;">' + stk + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);">' + st.total + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:700;">' + st.hit_rate + '%</td><td style="text-align:center;padding:10px;font-family:var(--mono);">$' + st.total_bet + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);color:var(--accent);">$' + st.total_payout + '</td><td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:800;color:' + strColor + ';">' + (st.roi > 0 ? '+' : '') + st.roi + '%</td></tr>';
+  }
+  html += '</tbody></table></div></div>';
+
+  // Kelly recommendation
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:2px solid var(--accent-border);border-radius:16px;padding:20px;">';
+  html += '<h3 style="font-size:15px;margin-bottom:12px;">💡 Recomendación Kelly Criterion</h3>';
+  html += '<p style="color:var(--text2);font-size:13px;margin-bottom:12px;">Basado en tu win rate de <strong style="color:var(--accent);">' + kelly.win_rate + '%</strong> y odds promedio de <strong>@' + kelly.avg_odds + '</strong>, Kelly recomienda apostar <strong style="color:var(--accent);">' + kelly.kelly_pct + '%</strong> de tu bankroll por ticket.</p>';
+  html += '<div style="display:flex;gap:16px;align-items:center;"><div style="background:var(--bg);border-radius:12px;padding:16px 24px;text-align:center;"><div style="font-size:11px;color:var(--text3);">Apuesta sugerida</div><div style="font-size:28px;font-weight:800;color:var(--accent);font-family:var(--mono);">$' + kelly.recommended_bet + '</div></div>';
+  html += '<div style="font-size:12px;color:var(--text2);flex:1;"><p>⚠️ Kelly asume que tu modelo es preciso. Si tienes pocos tickets resueltos, la muestra es chica — empieza con <strong>medio Kelly</strong> ($' + Math.round(kelly.recommended_bet / 2) + ') hasta tener 20+ tickets resueltos.</p></div></div>';
+  html += '</div></div>';
+
+  el.innerHTML = html;
+}
+
 // ============ GENERAR TICKET IA DESDE CALENDARIO ============
 async function calLeagueTicket(leagueId, leagueName) {
   // Show loading toast

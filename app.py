@@ -706,6 +706,17 @@ def save_ticket():
     ticket["payout"] = 0
     if "amount" not in ticket:
         ticket["amount"] = 100
+    # Calculate combined_odds if not set
+    if "combined_odds" not in ticket or not ticket["combined_odds"]:
+        picks = ticket.get("picks", [])
+        if picks:
+            combined = 1
+            for p in picks:
+                odds = p.get("odds_decimal", 1)
+                if odds and odds > 0:
+                    combined *= odds
+            ticket["combined_odds"] = round(combined, 2)
+            ticket["legs"] = len(picks)
     data["tickets"].append(ticket)
     save_tickets(data)
     return jsonify({"success": True, "ticket_id": ticket["id"], "message": f"Ticket #{ticket['id']} guardado"})
