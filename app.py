@@ -1998,19 +1998,24 @@ def auto_generate_tickets():
 
     generated = []
 
-    # Ticket 1: SEGURO — 3 picks de alta confianza (75%+)
-    safe_picks = [p for p in all_picks if p["confidence_score"] >= 75][:3]
-    if len(safe_picks) >= 2:
-        combined = 1.0
-        for p in safe_picks: combined *= p["odds_decimal"]
+    # ===== ESTRATEGIA BASADA EN DATOS REALES =====
+    # Over 2.5 (Goles): 85% hit rate — PRIORIDAD MAXIMA
+    # Ganador parlays 3+: 0% hit rate — ELIMINAR
+    # BTTS parlays: 0% hit rate — ELIMINAR
+    # Singles/2-patas Ganador: viable para favoritos pesados (85%+)
+
+    # Ticket 1: SEGURO SINGLE — 1 pick de máxima confianza (85%+), apuesta fuerte
+    ultra_safe = [p for p in all_picks if p["confidence_score"] >= 85]
+    if ultra_safe:
+        pick = ultra_safe[0]
         t1 = {
             "id": len(data["tickets"]) + 1,
-            "strategy": "SEGURO",
-            "strategy_desc": "Picks de alta confianza 75%+",
-            "picks": safe_picks,
-            "combined_odds": round(combined, 2),
-            "legs": len(safe_picks),
-            "amount": 100,
+            "strategy": "SINGLE SEGURO",
+            "strategy_desc": "1 pick ultra seguro 85%+, apuesta mayor",
+            "picks": [pick],
+            "combined_odds": round(pick["odds_decimal"], 2),
+            "legs": 1,
+            "amount": 150,
             "created_at": now.isoformat(),
             "status": "pending",
             "payout": 0,
@@ -2019,19 +2024,18 @@ def auto_generate_tickets():
         data["tickets"].append(t1)
         generated.append(t1)
 
-    # Ticket 2: MODERADO — 3 picks de media confianza (65-75%)
-    mid_picks = [p for p in all_picks if 60 <= p["confidence_score"] < 75][:3]
-    if len(mid_picks) >= 2:
-        combined = 1.0
-        for p in mid_picks: combined *= p["odds_decimal"]
+    # Ticket 2: PARLAY 2 SEGURO — solo 2 patas de alta confianza (80%+)
+    safe_2 = [p for p in all_picks if p["confidence_score"] >= 80][:2]
+    if len(safe_2) == 2:
+        combined = safe_2[0]["odds_decimal"] * safe_2[1]["odds_decimal"]
         t2 = {
-            "id": len(data["tickets"]) + 1,
-            "strategy": "MODERADO",
-            "strategy_desc": "Picks de media confianza, mejor pago",
-            "picks": mid_picks,
+            "id": len(data["tickets"]) + 1 + len(generated),
+            "strategy": "PARLAY 2 SEGURO",
+            "strategy_desc": "2 picks seguros 80%+ — mayor prob de ganar",
+            "picks": safe_2,
             "combined_odds": round(combined, 2),
-            "legs": len(mid_picks),
-            "amount": 50,
+            "legs": 2,
+            "amount": 100,
             "created_at": now.isoformat(),
             "status": "pending",
             "payout": 0,
@@ -2040,64 +2044,51 @@ def auto_generate_tickets():
         data["tickets"].append(t2)
         generated.append(t2)
 
-    # Ticket 3: MIX — 1 alta + 2 media (balance)
-    mix_picks = []
-    if safe_picks: mix_picks.append(safe_picks[0])
-    remaining_mid = [p for p in mid_picks if p not in mix_picks][:2]
-    mix_picks.extend(remaining_mid)
-    if len(mix_picks) >= 2:
-        combined = 1.0
-        for p in mix_picks: combined *= p["odds_decimal"]
-        t3 = {
-            "id": len(data["tickets"]) + 1,
-            "strategy": "MIX",
-            "strategy_desc": "1 seguro + 2 moderados",
-            "picks": mix_picks,
-            "combined_odds": round(combined, 2),
-            "legs": len(mix_picks),
-            "amount": 75,
-            "created_at": now.isoformat(),
-            "status": "pending",
-            "payout": 0,
-            "auto_generated": True,
-        }
-        data["tickets"].append(t3)
-        generated.append(t3)
-
-    # Ticket 4: VALUE — picks con mejor value (odds altos vs probabilidad)
-    value_picks = sorted(
-        [p for p in all_picks if p["confidence_score"] >= 55 and p["odds_decimal"] >= 1.5],
-        key=lambda x: x["confidence_score"] * x["odds_decimal"], reverse=True
-    )[:3]
-    if len(value_picks) >= 2:
-        combined = 1.0
-        for p in value_picks: combined *= p["odds_decimal"]
-        t4 = {
-            "id": len(data["tickets"]) + 1,
-            "strategy": "VALUE",
-            "strategy_desc": "Mejor value: odds altos con probabilidad decente",
-            "picks": value_picks,
-            "combined_odds": round(combined, 2),
-            "legs": len(value_picks),
-            "amount": 50,
-            "created_at": now.isoformat(),
-            "status": "pending",
-            "payout": 0,
-            "auto_generated": True,
-        }
-        data["tickets"].append(t4)
-        generated.append(t4)
-
     # Ticket 5: GOLES — Over 2.5 picks from smart picks
     try:
         smart_cache = get_cached("smart_picks", CACHE_TTL_ANALYSIS)
         if smart_cache and smart_cache.get("picks"):
             goles_picks = smart_cache["picks"].get("goles", [])
-            over_picks = [p for p in goles_picks if "Over" in p.get("pick","") and p.get("model_pct",0) >= 70][:3]
+            # Ticket 3: GOLES PARLAY 2 — solo 2 patas Over 2.5 (85% hit rate histórico)
+            over_picks = [p for p in goles_picks if "Over" in p.get("pick","") and p.get("model_pct",0) >= 70]
             if len(over_picks) >= 2:
-                # Convert to ticket format
+                top2 = over_picks[:2]
                 ticket_picks = []
-                for p in over_picks:
+                for p in top2:
+                    ticket_picks.append({
+                        "pick": p["pick"] + " - " + p["match"],
+                        "match": p["match"],
+                        "home": p["home"],
+                        "away": p["away"],
+                        "sport": "futbol",
+                        "odds_decimal": round(1 + (100 - p["model_pct"]) / 100 * 2, 2),
+                        "confidence_score": p["model_pct"],
+                        "confidence": p["confidence"],
+                        "start_time": p.get("time",""),
+                        "category": "goles",
+                    })
+                combined = ticket_picks[0]["odds_decimal"] * ticket_picks[1]["odds_decimal"]
+                t_goles2 = {
+                    "id": len(data["tickets"]) + 1 + len(generated),
+                    "strategy": "GOLES x2",
+                    "strategy_desc": "Over 2.5 x2 patas — 85% hit rate historico",
+                    "picks": ticket_picks,
+                    "combined_odds": round(combined, 2),
+                    "legs": 2,
+                    "amount": 100,
+                    "created_at": now.isoformat(),
+                    "status": "pending",
+                    "payout": 0,
+                    "auto_generated": True,
+                }
+                data["tickets"].append(t_goles2)
+                generated.append(t_goles2)
+
+            # Ticket 4: GOLES PARLAY 3 — 3 patas Over 2.5 (arriesgado pero alto pago)
+            if len(over_picks) >= 3:
+                top3 = over_picks[:3]
+                ticket_picks = []
+                for p in top3:
                     ticket_picks.append({
                         "pick": p["pick"] + " - " + p["match"],
                         "match": p["match"],
@@ -2112,57 +2103,22 @@ def auto_generate_tickets():
                     })
                 combined = 1.0
                 for p in ticket_picks: combined *= p["odds_decimal"]
-                t5 = {
-                    "id": len(data["tickets"]) + 1,
-                    "strategy": "GOLES",
-                    "strategy_desc": "Over 2.5 goles en partidos con alto promedio",
+                t_goles3 = {
+                    "id": len(data["tickets"]) + 1 + len(generated),
+                    "strategy": "GOLES x3",
+                    "strategy_desc": "Over 2.5 x3 patas — mayor pago, basado en stats",
                     "picks": ticket_picks,
                     "combined_odds": round(combined, 2),
-                    "legs": len(ticket_picks),
-                    "amount": 50,
+                    "legs": 3,
+                    "amount": 75,
                     "created_at": now.isoformat(),
                     "status": "pending",
                     "payout": 0,
                     "auto_generated": True,
                 }
-                data["tickets"].append(t5)
-                generated.append(t5)
-
-            # Ticket 6: BTTS — Both teams to score
-            btts_picks = smart_cache["picks"].get("btts", [])
-            btts_top = [p for p in btts_picks if p.get("model_pct",0) >= 70][:3]
-            if len(btts_top) >= 2:
-                ticket_picks = []
-                for p in btts_top:
-                    ticket_picks.append({
-                        "pick": "BTTS Si - " + p["match"],
-                        "match": p["match"],
-                        "home": p["home"],
-                        "away": p["away"],
-                        "sport": "futbol",
-                        "odds_decimal": round(1 + (100 - p["model_pct"]) / 100 * 2.5, 2),
-                        "confidence_score": p["model_pct"],
-                        "confidence": p["confidence"],
-                        "start_time": p.get("time",""),
-                        "category": "btts",
-                    })
-                combined = 1.0
-                for p in ticket_picks: combined *= p["odds_decimal"]
-                t6 = {
-                    "id": len(data["tickets"]) + 1,
-                    "strategy": "BTTS",
-                    "strategy_desc": "Ambos equipos anotan en partidos goleadores",
-                    "picks": ticket_picks,
-                    "combined_odds": round(combined, 2),
-                    "legs": len(ticket_picks),
-                    "amount": 50,
-                    "created_at": now.isoformat(),
-                    "status": "pending",
-                    "payout": 0,
-                    "auto_generated": True,
-                }
-                data["tickets"].append(t6)
-                generated.append(t6)
+                data["tickets"].append(t_goles3)
+                generated.append(t_goles3)
+            # NOTA: BTTS eliminado — 0% hit rate en historial
     except: pass
 
     save_tickets(data)
