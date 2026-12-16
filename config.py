@@ -53,5 +53,5 @@ LIVE_APIS = {
     "football": "https://v3.football.api-sports.io/fixtures",
 }
 
-# Auto-resolve: check every 5 minutes for finished games
-AUTO_RESOLVE_INTERVAL = 300
+# Auto-resolve: check every 2 minutes for finished games
+AUTO_RESOLVE_INTERVAL = 120

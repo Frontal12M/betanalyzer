@@ -938,7 +938,7 @@ def auto_resolve_tickets():
             try:
                 game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
                 now = datetime.now(timezone.utc)
-                if now < game_time + timedelta(hours=2):
+                if now < game_time + timedelta(minutes=100):
                     all_resolved = False
                     continue
             except:
@@ -1018,7 +1018,7 @@ def auto_resolve_loop():
                         try:
                             game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
                             now = datetime.now(timezone.utc)
-                            if now < game_time + timedelta(hours=2):
+                            if now < game_time + timedelta(minutes=100):
                                 all_resolved = False
                                 continue
                         except:
@@ -1330,7 +1330,7 @@ def resolve_model_picks():
 
         try:
             game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
-            if now < game_time + timedelta(hours=2):
+            if now < game_time + timedelta(minutes=100):
                 continue
         except:
             continue
