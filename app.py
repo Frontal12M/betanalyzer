@@ -1049,8 +1049,197 @@ def auto_resolve_loop():
 
                 if any_changed:
                     save_tickets(data)
+                    # Bot learns from new results
+                    try:
+                        run_bot_analysis()
+                        print("[BetIQ Bot] Patterns updated")
+                    except:
+                        pass
         except Exception as e:
             print(f"[Auto-resolve error] {e}")
+
+
+# =============================================================
+# BETIQ BOT — Pattern analyzer that learns from history
+# =============================================================
+BOT_FILE = os.path.join(os.path.dirname(__file__), "bot_brain.json")
+
+def load_bot_brain():
+    try:
+        with open(BOT_FILE, "r") as f:
+            return json.load(f)
+    except:
+        return {"learned_at": None, "patterns": [], "rules": [], "stats": {}}
+
+def save_bot_brain(brain):
+    try:
+        with open(BOT_FILE, "w") as f:
+            json.dump(brain, f, indent=2, ensure_ascii=True)
+    except:
+        pass
+
+def run_bot_analysis():
+    """Analyze ticket history and learn patterns"""
+    data = load_tickets()
+    tickets = data.get("tickets", [])
+    resolved = [t for t in tickets if t.get("status") in ("won", "lost")]
+    if len(resolved) < 3:
+        return None
+
+    brain = {"learned_at": datetime.now(timezone.utc).isoformat(), "patterns": [], "rules": [], "stats": {}}
+
+    # Analyze ALL individual picks
+    all_picks = []
+    for t in resolved:
+        for p in t.get("picks", []):
+            pick_text = p.get("pick", "").lower()
+            is_over = "over" in pick_text
+            is_under = "under" in pick_text
+            is_btts = "btts" in pick_text
+            is_ganador = not is_over and not is_under and not is_btts
+            market = "over" if is_over else "under" if is_under else "btts" if is_btts else "ganador"
+            all_picks.append({
+                "market": market,
+                "sport": p.get("sport", "futbol"),
+                "odds": p.get("odds_decimal", 1.5),
+                "confidence": p.get("confidence_score", p.get("probability", 50)),
+                "won": p.get("won", t.get("status") == "won"),
+                "result": p.get("result", ""),
+            })
+
+    # Pattern 1: Hit rate by market type
+    markets = {}
+    for p in all_picks:
+        m = p["market"]
+        if m not in markets:
+            markets[m] = {"total": 0, "won": 0, "avg_odds": []}
+        markets[m]["total"] += 1
+        markets[m]["avg_odds"].append(p["odds"])
+        if p["won"]:
+            markets[m]["won"] += 1
+
+    best_market = None
+    best_hr = 0
+    for m, d in markets.items():
+        d["hit_rate"] = round(d["won"] / d["total"] * 100, 1) if d["total"] else 0
+        d["avg_odds"] = round(sum(d["avg_odds"]) / len(d["avg_odds"]), 2) if d["avg_odds"] else 0
+        d["ev"] = round((d["hit_rate"] / 100) * d["avg_odds"] - 1, 3)
+        if d["hit_rate"] > best_hr and d["total"] >= 3:
+            best_hr = d["hit_rate"]
+            best_market = m
+
+    brain["stats"]["by_market"] = markets
+
+    # Pattern 2: Hit rate by sport
+    sports = {}
+    for p in all_picks:
+        s = p["sport"]
+        if s not in sports:
+            sports[s] = {"total": 0, "won": 0}
+        sports[s]["total"] += 1
+        if p["won"]:
+            sports[s]["won"] += 1
+    for s, d in sports.items():
+        d["hit_rate"] = round(d["won"] / d["total"] * 100, 1) if d["total"] else 0
+    brain["stats"]["by_sport"] = sports
+
+    # Pattern 3: Hit rate by odds range
+    odds_ranges = {"1.0-1.3": {"total": 0, "won": 0}, "1.3-1.6": {"total": 0, "won": 0}, "1.6-2.0": {"total": 0, "won": 0}, "2.0+": {"total": 0, "won": 0}}
+    for p in all_picks:
+        o = p["odds"]
+        if o < 1.3: k = "1.0-1.3"
+        elif o < 1.6: k = "1.3-1.6"
+        elif o < 2.0: k = "1.6-2.0"
+        else: k = "2.0+"
+        odds_ranges[k]["total"] += 1
+        if p["won"]:
+            odds_ranges[k]["won"] += 1
+    for k, d in odds_ranges.items():
+        d["hit_rate"] = round(d["won"] / d["total"] * 100, 1) if d["total"] else 0
+    brain["stats"]["by_odds_range"] = odds_ranges
+
+    # Pattern 4: Hit rate by number of legs
+    by_legs = {}
+    for t in resolved:
+        legs = len(t.get("picks", []))
+        if legs not in by_legs:
+            by_legs[legs] = {"total": 0, "won": 0}
+        by_legs[legs]["total"] += 1
+        if t.get("status") == "won":
+            by_legs[legs]["won"] += 1
+    for k, d in by_legs.items():
+        d["hit_rate"] = round(d["won"] / d["total"] * 100, 1) if d["total"] else 0
+    brain["stats"]["by_legs"] = {str(k): v for k, v in sorted(by_legs.items())}
+
+    # Pattern 5: Confidence calibration
+    conf_buckets = {"50-60": {"total": 0, "won": 0}, "60-70": {"total": 0, "won": 0}, "70-80": {"total": 0, "won": 0}, "80-90": {"total": 0, "won": 0}, "90+": {"total": 0, "won": 0}}
+    for p in all_picks:
+        c = p["confidence"]
+        if c < 60: k = "50-60"
+        elif c < 70: k = "60-70"
+        elif c < 80: k = "70-80"
+        elif c < 90: k = "80-90"
+        else: k = "90+"
+        conf_buckets[k]["total"] += 1
+        if p["won"]:
+            conf_buckets[k]["won"] += 1
+    for k, d in conf_buckets.items():
+        d["hit_rate"] = round(d["won"] / d["total"] * 100, 1) if d["total"] else 0
+    brain["stats"]["confidence_calibration"] = conf_buckets
+
+    # Generate learned rules
+    rules = []
+    if best_market:
+        rules.append({"rule": f"PRIORIZAR {best_market.upper()}", "reason": f"{best_hr}% hit rate — mejor mercado", "impact": "alto"})
+    if markets.get("btts", {}).get("hit_rate", 0) == 0 and markets.get("btts", {}).get("total", 0) >= 3:
+        rules.append({"rule": "EVITAR BTTS", "reason": f"0% hit rate en {markets['btts']['total']} picks", "impact": "alto"})
+    if markets.get("ganador", {}).get("hit_rate", 0) < 20 and markets.get("ganador", {}).get("total", 0) >= 5:
+        rules.append({"rule": "LIMITAR GANADOR a singles o 2 patas", "reason": f"Solo {markets['ganador']['hit_rate']}% en parlays", "impact": "alto"})
+
+    # Legs analysis
+    for legs, d in by_legs.items():
+        if d["total"] >= 3 and d["hit_rate"] > 50:
+            rules.append({"rule": f"PREFERIR {legs} patas", "reason": f"{d['hit_rate']}% hit rate con {legs} patas", "impact": "medio"})
+        if d["total"] >= 3 and d["hit_rate"] == 0:
+            rules.append({"rule": f"EVITAR {legs}+ patas", "reason": f"0% hit rate con {legs} patas ({d['total']} tickets)", "impact": "alto"})
+
+    # Odds range recommendations
+    best_odds_range = max(odds_ranges.items(), key=lambda x: x[1]["hit_rate"] if x[1]["total"] >= 2 else 0)
+    if best_odds_range[1]["total"] >= 2 and best_odds_range[1]["hit_rate"] > 0:
+        rules.append({"rule": f"ODDS SWEET SPOT: {best_odds_range[0]}", "reason": f"{best_odds_range[1]['hit_rate']}% hit rate en ese rango", "impact": "medio"})
+
+    brain["rules"] = rules
+    brain["total_analyzed"] = len(resolved)
+    brain["total_picks_analyzed"] = len(all_picks)
+
+    # Confidence adjustment multiplier for future picks
+    brain["adjustments"] = {
+        "over_boost": 1.3 if markets.get("over", {}).get("hit_rate", 0) >= 60 else 1.0,
+        "ganador_penalty": 0.7 if markets.get("ganador", {}).get("hit_rate", 0) < 25 else 1.0,
+        "btts_penalty": 0.3 if markets.get("btts", {}).get("hit_rate", 0) < 10 else 1.0,
+        "max_legs": 2 if by_legs.get(3, {}).get("hit_rate", 0) < 20 else 3,
+    }
+
+    save_bot_brain(brain)
+    return brain
+
+
+@app.route("/api/bot/brain")
+def get_bot_brain():
+    brain = load_bot_brain()
+    if not brain.get("learned_at"):
+        brain = run_bot_analysis()
+        if not brain:
+            return jsonify({"error": "No hay suficientes tickets resueltos para analizar"})
+    return jsonify(brain)
+
+
+@app.route("/api/bot/learn", methods=["POST"])
+def bot_learn():
+    brain = run_bot_analysis()
+    if not brain:
+        return jsonify({"error": "No hay suficientes tickets resueltos"})
+    return jsonify({"status": "ok", "rules": len(brain["rules"]), "picks_analyzed": brain["total_picks_analyzed"]})
 
 
 # =============================================================

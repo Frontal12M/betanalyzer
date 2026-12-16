@@ -35,6 +35,12 @@
     <a class="sidebar-link" data-view="history" onclick="switchView('history')">
       <span class="sidebar-icon">📋</span> Historial
     </a>
+    <a class="sidebar-link" data-view="tracker" onclick="switchView('tracker')">
+      <span class="sidebar-icon">📈</span> Mi Rendimiento
+    </a>
+    <a class="sidebar-link" data-view="bot" onclick="switchView('bot')">
+      <span class="sidebar-icon">🤖</span> BetIQ Bot
+    </a>
 
     <div class="sidebar-section-label">Deportes</div>
     <a class="sidebar-link" data-view="nba" onclick="switchView('nba')">
@@ -207,6 +213,24 @@
     <div id="nflLive" class="grid"></div>
     <div class="view-header" style="margin-top:24px"><h2>Próximos con Odds</h2></div>
     <div id="nflUpcoming"></div>
+  </div>
+
+  <!-- BETIQ BOT -->
+  <div class="view" id="view-bot">
+    <div class="view-header">
+      <h1>BetIQ Bot</h1>
+      <button class="btn-sm" onclick="botLearn()" style="background:var(--accent);color:var(--bg);border:none;padding:8px 16px;border-radius:8px;font-weight:700;cursor:pointer;">Re-analizar</button>
+    </div>
+    <p style="color:var(--text2);padding:0 24px 16px;font-size:13px;">IA que analiza tus resultados y aprende patrones para mejorar predicciones.</p>
+    <div id="botContent"></div>
+  </div>
+
+  <!-- TRACKER / MI RENDIMIENTO -->
+  <div class="view" id="view-tracker">
+    <div class="view-header">
+      <h1>Mi Rendimiento</h1>
+    </div>
+    <div id="trackerContent"></div>
   </div>
 
   <!-- NBA RANKINGS -->

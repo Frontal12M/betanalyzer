@@ -74,6 +74,7 @@ function switchView(view){
   else if(view==="futbol-value")loadValueBets();
   else if(view==="standings")loadStandings();
   else if(view==="tracker")loadTracker();
+  else if(view==="bot")loadBot();
   else if(view==="usage")loadUsage();
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
@@ -1223,6 +1224,127 @@ renderMatchTab = async function(tab) {
 };
 
 // Reset advanced stats when opening new match
+// ============ BETIQ BOT ============
+async function loadBot() {
+  var el = document.getElementById("botContent");
+  if (!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Bot analizando patrones...</p></div>';
+  var data = await api("/api/bot/brain");
+  if (!data || data.error) {
+    el.innerHTML = '<p style="color:var(--text2);text-align:center;padding:40px;">' + (data && data.error || 'Error') + '</p>';
+    return;
+  }
+
+  var html = '';
+  var learnedAt = data.learned_at ? new Date(data.learned_at).toLocaleString("es-MX") : "Nunca";
+
+  // Bot status header
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:2px solid var(--accent-border);border-radius:16px;padding:20px;display:flex;align-items:center;gap:16px;">';
+  html += '<div style="width:56px;height:56px;border-radius:50%;background:var(--accent-dim);display:flex;align-items:center;justify-content:center;font-size:28px;">🤖</div>';
+  html += '<div style="flex:1;"><div style="font-size:18px;font-weight:700;color:var(--accent);">BetIQ Bot activo</div>';
+  html += '<div style="font-size:12px;color:var(--text2);margin-top:4px;">Analizados: ' + (data.total_picks_analyzed||0) + ' picks de ' + (data.total_analyzed||0) + ' tickets</div>';
+  html += '<div style="font-size:11px;color:var(--text3);margin-top:2px;">Ultimo analisis: ' + learnedAt + '</div></div>';
+  html += '<div style="text-align:center;"><div style="font-size:11px;color:var(--text3);">Reglas activas</div><div style="font-size:28px;font-weight:800;color:var(--accent);font-family:var(--mono);">' + (data.rules||[]).length + '</div></div>';
+  html += '</div></div>';
+
+  // Rules learned
+  var rules = data.rules || [];
+  if (rules.length) {
+    html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+    html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">🧠 Reglas aprendidas</h3></div>';
+    rules.forEach(function(r) {
+      var color = r.impact === "alto" ? 'var(--accent)' : 'var(--warning)';
+      var icon = r.rule.startsWith("EVITAR") || r.rule.startsWith("LIMITAR") ? '🚫' : r.rule.startsWith("PRIORIZAR") || r.rule.startsWith("PREFERIR") ? '✅' : '📌';
+      html += '<div style="padding:12px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">';
+      html += '<span style="font-size:20px;">' + icon + '</span>';
+      html += '<div style="flex:1;"><div style="font-weight:700;font-size:14px;color:' + color + ';">' + r.rule + '</div>';
+      html += '<div style="font-size:12px;color:var(--text2);margin-top:2px;">' + r.reason + '</div></div>';
+      html += '<span style="font-size:10px;padding:3px 8px;border-radius:4px;background:' + (r.impact==='alto'?'var(--accent-dim)':'var(--warning-dim)') + ';color:' + color + ';font-weight:700;text-transform:uppercase;">' + r.impact + '</span>';
+      html += '</div>';
+    });
+    html += '</div></div>';
+  }
+
+  // Stats by market
+  var markets = data.stats && data.stats.by_market || {};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">📊 Hit rate por tipo de mercado</h3></div>';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;"><th style="text-align:left;padding:12px 20px;">Mercado</th><th style="text-align:center;padding:12px;">Picks</th><th style="text-align:center;padding:12px;">Ganados</th><th style="text-align:center;padding:12px;">Hit Rate</th><th style="text-align:center;padding:12px;">Odds Prom</th><th style="text-align:center;padding:12px;">EV</th></tr></thead><tbody>';
+  var mktNames = {over:"Over 2.5",under:"Under 2.5",btts:"BTTS",ganador:"Ganador"};
+  var mktIcons = {over:"⚽",under:"🛡️",btts:"🔄",ganador:"🏆"};
+  for (var mk in markets) {
+    var md = markets[mk];
+    var hrC = md.hit_rate >= 50 ? 'var(--accent)' : md.hit_rate > 0 ? 'var(--warning)' : 'var(--danger)';
+    var evC = md.ev >= 0 ? 'var(--accent)' : 'var(--danger)';
+    html += '<tr style="border-bottom:1px solid var(--border);">';
+    html += '<td style="padding:10px 20px;font-weight:600;">' + (mktIcons[mk]||'') + ' ' + (mktNames[mk]||mk) + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);">' + md.total + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);color:var(--accent);">' + md.won + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:800;color:' + hrC + ';">' + md.hit_rate + '%</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);">@' + md.avg_odds + '</td>';
+    html += '<td style="text-align:center;padding:10px;font-family:var(--mono);font-weight:700;color:' + evC + ';">' + (md.ev > 0 ? '+' : '') + (md.ev * 100).toFixed(1) + '%</td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table></div></div>';
+
+  // Stats by number of legs
+  var legs = data.stats && data.stats.by_legs || {};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">🎯 Hit rate por patas del parlay</h3></div>';
+  for (var lg in legs) {
+    var ld = legs[lg];
+    var barW = Math.max(ld.hit_rate, 2);
+    var barC = ld.hit_rate >= 50 ? 'var(--accent)' : ld.hit_rate > 0 ? 'var(--warning)' : 'var(--danger)';
+    html += '<div style="padding:10px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">';
+    html += '<div style="min-width:60px;font-weight:700;font-size:14px;">' + lg + ' patas</div>';
+    html += '<div style="flex:1;height:20px;background:var(--bg);border-radius:4px;overflow:hidden;"><div style="height:100%;width:' + barW + '%;background:' + barC + ';border-radius:4px;transition:width 0.5s;"></div></div>';
+    html += '<div style="min-width:50px;text-align:right;font-family:var(--mono);font-weight:800;color:' + barC + ';">' + ld.hit_rate + '%</div>';
+    html += '<div style="min-width:40px;text-align:right;font-size:12px;color:var(--text2);">' + ld.won + '/' + ld.total + '</div>';
+    html += '</div>';
+  }
+  html += '</div></div>';
+
+  // Confidence calibration
+  var conf = data.stats && data.stats.confidence_calibration || {};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
+  html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">⚠️ Calibracion del modelo</h3><p style="font-size:12px;color:var(--text2);margin-top:4px;">Si el modelo dice 80% confianza, deberia acertar 80% de las veces. Si no, esta descalibrado.</p></div>';
+  for (var ck in conf) {
+    var cd = conf[ck];
+    if (cd.total === 0) continue;
+    var expected = parseInt(ck.split("-")[0]) || parseInt(ck.replace("+","")) || 50;
+    var diff = cd.hit_rate - expected;
+    var diffC = Math.abs(diff) <= 15 ? 'var(--accent)' : 'var(--danger)';
+    html += '<div style="padding:10px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">';
+    html += '<div style="min-width:80px;font-weight:600;">Conf ' + ck + '%</div>';
+    html += '<div style="min-width:50px;text-align:center;font-family:var(--mono);color:var(--text2);">' + cd.total + ' picks</div>';
+    html += '<div style="flex:1;text-align:center;"><span style="font-family:var(--mono);font-weight:800;color:' + diffC + ';">' + cd.hit_rate + '% real</span>';
+    html += '<span style="font-size:11px;color:var(--text3);margin-left:8px;">(esperado ~' + expected + '%)</span></div>';
+    html += '<div style="min-width:60px;text-align:right;font-size:12px;color:' + diffC + ';">' + (diff > 0 ? '+' : '') + diff.toFixed(1) + '%</div>';
+    html += '</div>';
+  }
+  html += '</div></div>';
+
+  // Adjustments the bot is applying
+  var adj = data.adjustments || {};
+  html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:2px solid var(--accent-border);border-radius:16px;padding:20px;">';
+  html += '<h3 style="font-size:15px;margin-bottom:12px;">⚙️ Ajustes activos del bot</h3>';
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">';
+  html += '<div style="background:var(--bg);border-radius:8px;padding:12px;text-align:center;"><div style="font-size:11px;color:var(--text3);">Over 2.5 boost</div><div style="font-size:24px;font-weight:800;color:var(--accent);font-family:var(--mono);">x' + (adj.over_boost||1) + '</div></div>';
+  html += '<div style="background:var(--bg);border-radius:8px;padding:12px;text-align:center;"><div style="font-size:11px;color:var(--text3);">Ganador penalty</div><div style="font-size:24px;font-weight:800;color:var(--danger);font-family:var(--mono);">x' + (adj.ganador_penalty||1) + '</div></div>';
+  html += '<div style="background:var(--bg);border-radius:8px;padding:12px;text-align:center;"><div style="font-size:11px;color:var(--text3);">BTTS penalty</div><div style="font-size:24px;font-weight:800;color:var(--danger);font-family:var(--mono);">x' + (adj.btts_penalty||1) + '</div></div>';
+  html += '<div style="background:var(--bg);border-radius:8px;padding:12px;text-align:center;"><div style="font-size:11px;color:var(--text3);">Max patas</div><div style="font-size:24px;font-weight:800;color:var(--accent);font-family:var(--mono);">' + (adj.max_legs||3) + '</div></div>';
+  html += '</div></div></div>';
+
+  el.innerHTML = html;
+}
+
+async function botLearn() {
+  var el = document.getElementById("botContent");
+  if (el) el.innerHTML = '<div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Bot re-analizando...</p></div>';
+  await api("/api/bot/learn");
+  loadBot();
+}
+
 // ============ TRACKER DE RENDIMIENTO ============
 async function loadTracker() {
   var el = document.getElementById("trackerContent");
