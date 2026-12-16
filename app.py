@@ -604,10 +604,12 @@ def get_analysis(sport):
                 pick["status"] = "pending"
                 pick["id"] = len(history["picks"]) + added + 1
                 sport = pick.get("sport", "")
-                if sport in ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1"]:
+                if sport in ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal","mls"]:
                     pick["category"] = "futbol"
                 elif sport == "nba": pick["category"] = "nba"
                 elif sport == "nfl": pick["category"] = "nfl"
+                elif sport == "nhl": pick["category"] = "nhl"
+                elif sport == "mlb": pick["category"] = "mlb"
                 else: pick["category"] = "otros"
                 history["picks"].append(pick)
                 existing.add(key)
@@ -1306,9 +1308,11 @@ def auto_track_picks():
 
 @app.route("/api/model/resolve", methods=["POST"])
 def resolve_model_picks():
-    """Auto-resolve pending model picks using scores API"""
+    """Auto-resolve pending model picks using shared resolver (Odds API + API-Football fallback)"""
     history = load_picks_history()
     resolved_count = 0
+    scores_cache = {}
+    now = datetime.now(timezone.utc)
 
     for pick in history["picks"]:
         if pick["status"] != "pending":
@@ -1320,50 +1324,21 @@ def resolve_model_picks():
 
         try:
             game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
-            now = datetime.now(timezone.utc)
             if now < game_time + timedelta(hours=3):
                 continue
         except:
             continue
 
-        sport = pick.get("sport", "")
-        if sport and sport in SPORTS:
-            try:
-                cache_key = f"scores_{sport}"
-                scores_data = get_cached(cache_key, CACHE_TTL_RESULTS)
-                if not scores_data:
-                    resp = requests.get(
-                        f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-                        params={"apiKey": ODDS_API_KEY, "daysFrom": 3},
-                        timeout=10
-                    )
-                    track_api("odds_api")
-                    if resp.status_code == 200:
-                        scores_data = resp.json()
-                        set_cache(cache_key, scores_data)
+        result = _resolve_pick_score(pick, scores_cache)
+        if result is None:
+            continue
 
-                if scores_data:
-                    home = pick.get("home", "")
-                    away = pick.get("away", "")
-                    picked_team = pick.get("pick", "")
-
-                    for game in scores_data:
-                        if game.get("home_team") == home and game.get("away_team") == away:
-                            if game.get("completed"):
-                                scores = game.get("scores", [])
-                                hs, as_ = 0, 0
-                                for sc in scores:
-                                    if sc.get("name") == home: hs = int(sc.get("score", 0) or 0)
-                                    elif sc.get("name") == away: as_ = int(sc.get("score", 0) or 0)
-                                winner = home if hs > as_ else away if as_ > hs else "Empate"
-                                pick["result"] = f"{hs}-{as_}"
-                                pick["winner"] = winner
-                                pick["status"] = "won" if picked_team == winner else "lost"
-                                pick["resolved_at"] = now.isoformat()
-                                resolved_count += 1
-                            break
-            except:
-                continue
+        home_score, away_score = result
+        pick["result"] = f"{home_score}-{away_score}"
+        pick_won = _check_pick_result(pick.get("pick", ""), pick.get("home", ""), pick.get("away", ""), home_score, away_score)
+        pick["status"] = "won" if pick_won else "lost"
+        pick["resolved_at"] = now.isoformat()
+        resolved_count += 1
 
     if resolved_count:
         save_picks_history(history)

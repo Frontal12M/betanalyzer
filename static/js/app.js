@@ -261,6 +261,7 @@ async function loadPicks(){
 
 // ============ MODEL DASHBOARD ============
 let modelPeriod = "today";
+let modelSportFilter = "all";
 
 async function loadModelStats() {
   const el = document.getElementById("modelContent");
@@ -295,8 +296,8 @@ async function loadModelStats() {
     '</div>';
 
   // Category tabs
-  var catNames = {futbol:"Goles",btts:"BTTS",corners:"C\u00f3rners",tarjetas:"Tarjetas",ganador:"Ganador",nba:"NBA",nfl:"NFL",otros:"Otros"};
-  var catIcons = {futbol:"\u26BD",btts:"\uD83D\uDD04",corners:"\uD83D\uDEA9",tarjetas:"\uD83D\uDFE8",ganador:"\uD83C\uDFC6",nba:"\uD83C\uDFC0",nfl:"\uD83C\uDFC8",otros:"\uD83C\uDFAF"};
+  var catNames = {futbol:"F\u00fatbol",btts:"BTTS",corners:"C\u00f3rners",tarjetas:"Tarjetas",ganador:"Ganador",nba:"NBA",nfl:"NFL",nhl:"NHL",mlb:"MLB",otros:"Otros"};
+  var catIcons = {futbol:"\u26BD",btts:"\uD83D\uDD04",corners:"\uD83D\uDEA9",tarjetas:"\uD83D\uDFE8",ganador:"\uD83C\uDFC6",nba:"\uD83C\uDFC0",nfl:"\uD83C\uDFC8",nhl:"\uD83C\uDFD2",mlb:"\u26BE",otros:"\uD83C\uDFAF"};
 
   // Category summary tabs (like FutIQ: Resumen, Goles, Ganador, Corners, Tarjetas, Parlays)
   var catTabsHtml = '<div style="display:flex;gap:2px;justify-content:center;margin-bottom:20px;overflow-x:auto;scrollbar-width:none;">';
@@ -327,21 +328,20 @@ async function loadModelStats() {
     catCardsHtml += '</div>';
   }
 
+  // Sport filter tabs for picks table
+  var sportFilters = [{k:"all",l:"Todos",i:"\uD83C\uDFAF"},{k:"futbol",l:"F\u00fatbol",i:"\u26BD"},{k:"nba",l:"NBA",i:"\uD83C\uDFC0"},{k:"nfl",l:"NFL",i:"\uD83C\uDFC8"},{k:"nhl",l:"NHL",i:"\uD83C\uDFD2"}];
+  var sportFilterHtml = '<div style="display:flex;gap:4px;padding:0 24px 12px;overflow-x:auto;scrollbar-width:none;">';
+  sportFilters.forEach(function(sf) {
+    sportFilterHtml += '<button class="filter-btn ' + (sf.k===modelSportFilter?'active':'') + '" onclick="modelSportFilter=\x27' + sf.k + '\x27;loadModelStats()">' + sf.i + ' ' + sf.l + '</button>';
+  });
+  sportFilterHtml += '</div>';
+  var filteredRecent = modelSportFilter === "all" ? recent : recent.filter(function(p) { return p.category === modelSportFilter; });
+
   // Recent picks table
-  var recentHtml = '';
-  if (recent.length) {
-    recentHtml = '<h3 class="model-section-title">\u00DAltimos ' + Math.min(recent.length,25) + ' picks resueltos</h3>' +
-      '<div style="padding:0 24px;overflow-x:auto;margin-bottom:20px;"><table style="width:100%;border-collapse:collapse;font-size:12px;">' +
-      '<thead><tr style="border-bottom:2px solid var(--border);color:var(--text2);font-size:11px;text-transform:uppercase;">' +
-        '<th style="text-align:left;padding:8px;">Fecha</th>' +
-        '<th style="text-align:left;padding:8px;">Partido</th>' +
-        '<th style="text-align:left;padding:8px;">Pick</th>' +
-        '<th style="text-align:center;padding:8px;">Resultado</th>' +
-        '<th style="text-align:center;padding:8px;">Cuota</th>' +
-        '<th style="text-align:center;padding:8px;">Modelo</th>' +
-        '<th style="text-align:center;padding:8px;">Estado</th>' +
-      '</tr></thead><tbody>';
-    recent.forEach(function(p) {
+  var recentHtml = sportFilterHtml;
+  if (filteredRecent.length) {
+    recentHtml += '<h3 class="model-section-title">\u00DAltimos ' + Math.min(filteredRecent.length,25) + ' picks' + (modelSportFilter!=="all"?' de '+modelSportFilter.toUpperCase():'') + '</h3>' +
+    filteredRecent.forEach(function(p) {
       var statusClass = p.status==="won"?"status-won":p.status==="lost"?"status-lost":"status-pending";
       var statusText = p.status==="won"?"\u2713 Ganado":p.status==="lost"?"\u2717 Perdido":"\u23F3 Pendiente";
       var dateStr2 = p.tracked_at ? new Date(p.tracked_at).toLocaleDateString("es-MX",{day:"numeric",month:"short"}) + " " + new Date(p.tracked_at).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) : "";
