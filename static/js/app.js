@@ -75,6 +75,7 @@ function switchView(view){
   else if(view==="standings")loadStandings();
   else if(view==="tracker")loadTracker();
   else if(view==="bot")loadBot();
+  else if(view==="team-form"){/* search ready */}
   else if(view==="usage")loadUsage();
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
@@ -1851,3 +1852,238 @@ openMatchDetail = async function(...args) {
   window._advancedStats = null;
   await _origOpenMatch(...args);
 };
+
+// =============================================================
+// TEAM FORM DASHBOARD
+// =============================================================
+let _teamSearchTimer = null;
+function debounceTeamSearch(query) {
+  clearTimeout(_teamSearchTimer);
+  if (query.length < 2) {
+    document.getElementById("teamSearchResults").style.display = "none";
+    return;
+  }
+  _teamSearchTimer = setTimeout(() => searchTeams(query), 350);
+}
+
+async function searchTeams(query) {
+  const el = document.getElementById("teamSearchResults");
+  el.style.display = "block";
+  el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">Buscando...</div>';
+  const data = await api(`/api/team/search/${encodeURIComponent(query)}`);
+  if (!data || !data.length) {
+    el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">No se encontraron equipos</div>';
+    return;
+  }
+  el.innerHTML = data.map(t => `
+    <div onclick="selectTeam('${t.name.replace(/'/g, "\\'")}','${t.logo}')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background 0.15s;" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background='transparent'">
+      <img src="${t.logo}" alt="" style="width:28px;height:28px;border-radius:4px;" onerror="this.style.display='none'">
+      <div>
+        <div style="font-weight:600;font-size:14px;">${t.name}</div>
+        <div style="font-size:11px;color:var(--text2);">${t.country || ''}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function selectTeam(name, logo) {
+  document.getElementById("teamSearchResults").style.display = "none";
+  document.getElementById("teamSearchInput").value = name;
+  const el = document.getElementById("teamFormContent");
+  el.innerHTML = '<div style="text-align:center;padding:40px;"><div class="loader"></div><div style="margin-top:12px;color:var(--text2);">Cargando forma de ' + name + '...</div></div>';
+
+  const data = await api(`/api/team/form/${encodeURIComponent(name)}`);
+  if (!data || data.error) {
+    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--danger);">Error: ' + (data?.error || 'No data') + '</div>';
+    return;
+  }
+  renderTeamForm(data);
+}
+
+function renderTeamForm(data) {
+  const el = document.getElementById("teamFormContent");
+  const t = data.team;
+  const s = data.stats;
+  const sp = data.splits;
+  const tr = data.trend;
+
+  // Form badges
+  const formBadges = data.form.split('').map(r => {
+    const c = r === 'W' ? '#22c55e' : r === 'D' ? '#eab308' : '#ef4444';
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;background:${c};color:white;font-weight:700;font-size:12px;">${r === 'W' ? 'G' : r === 'D' ? 'E' : 'P'}</span>`;
+  }).join(' ');
+
+  // Trend color
+  const trendColor = tr.direction === 'subiendo' ? '#22c55e' : tr.direction === 'bajando' ? '#ef4444' : '#eab308';
+  const trendLabel = tr.direction === 'subiendo' ? 'Mejorando' : tr.direction === 'bajando' ? 'Empeorando' : 'Estable';
+
+  // Mini chart SVG
+  const chartSvg = renderFormChart(data.chart);
+
+  let html = `
+  <div style="padding:0 16px;">
+    <!-- Header -->
+    <div style="background:var(--card);border-radius:16px;padding:20px;margin-bottom:12px;display:flex;align-items:center;gap:16px;">
+      <img src="${t.logo}" alt="${t.name}" style="width:56px;height:56px;border-radius:8px;" onerror="this.style.display='none'">
+      <div style="flex:1;">
+        <div style="font-size:20px;font-weight:800;color:var(--text);">${t.name}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+          ${formBadges}
+          <span style="margin-left:8px;padding:4px 10px;border-radius:20px;background:${trendColor}22;color:${trendColor};font-size:12px;font-weight:700;">${tr.icon} ${trendLabel}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats Grid -->
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+      ${_statBox('Partidos', s.games, '#6366f1')}
+      ${_statBox('Victorias', s.wins, '#22c55e')}
+      ${_statBox('Empates', s.draws, '#eab308')}
+      ${_statBox('Derrotas', s.losses, '#ef4444')}
+      ${_statBox('PPG', s.ppg, '#8b5cf6')}
+      ${_statBox('Goles/P', s.avg_scored, '#06b6d4')}
+      ${_statBox('Enc/P', s.avg_conceded, '#f97316')}
+      ${_statBox('Over 2.5', s.over_25_pct + '%', '#22c55e')}
+    </div>
+
+    <!-- Extra stats row -->
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+      ${_statBox('Tiros/P', s.avg_shots, '#8b5cf6')}
+      ${_statBox('A puerta', s.avg_shots_on, '#06b6d4')}
+      ${_statBox('Corners/P', s.avg_corners, '#f59e0b')}
+      ${_statBox('Posesion', s.avg_possession ? s.avg_possession + '%' : '-', '#3b82f6')}
+      ${_statBox('Clean Sheets', s.clean_sheets, '#22c55e')}
+      ${_statBox('No anoto', s.failed_to_score, '#ef4444')}
+      ${_statBox('Win Rate', Math.round(s.wins / s.games * 100) + '%', '#22c55e')}
+      ${_statBox('GolDiff/P', (s.avg_scored - s.avg_conceded).toFixed(2), s.avg_scored > s.avg_conceded ? '#22c55e' : '#ef4444')}
+    </div>
+
+    <!-- Trend Chart -->
+    <div style="background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:12px;color:var(--text);">Tendencia de Rendimiento</div>
+      <div style="display:flex;gap:16px;margin-bottom:12px;">
+        <div style="font-size:12px;color:var(--text2);">
+          PPG ultimos 5: <span style="color:${trendColor};font-weight:700;">${tr.recent_ppg.toFixed(2)}</span>
+          ${tr.prev_ppg !== tr.recent_ppg ? ` vs previos 5: <span style="font-weight:600;">${tr.prev_ppg.toFixed(2)}</span>` : ''}
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          Goles ultimos 5: <span style="font-weight:700;">${tr.recent_avg_goals.toFixed(1)}</span>
+          ${tr.prev_avg_goals !== null ? ` vs previos: <span style="font-weight:600;">${tr.prev_avg_goals.toFixed(1)}</span>` : ''}
+        </div>
+      </div>
+      ${chartSvg}
+    </div>
+
+    <!-- Home / Away Splits -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+      <div style="background:var(--card);border-radius:16px;padding:16px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:10px;color:var(--accent);">🏠 Local</div>
+        ${_splitStats(sp.home)}
+      </div>
+      <div style="background:var(--card);border-radius:16px;padding:16px;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:10px;color:var(--danger);">✈️ Visitante</div>
+        ${_splitStats(sp.away)}
+      </div>
+    </div>
+
+    <!-- Recent Matches Table -->
+    <div style="background:var(--card);border-radius:16px;padding:16px;margin-bottom:20px;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:12px;color:var(--text);">Ultimos Partidos</div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="color:var(--text2);font-size:11px;text-transform:uppercase;">
+              <th style="text-align:left;padding:6px 8px;">Fecha</th>
+              <th style="text-align:left;padding:6px 8px;">Rival</th>
+              <th style="text-align:center;padding:6px 8px;">L/V</th>
+              <th style="text-align:center;padding:6px 8px;">Goles</th>
+              <th style="text-align:center;padding:6px 8px;">Res</th>
+              <th style="text-align:left;padding:6px 8px;">Liga</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.matches.map(m => {
+              const rc = m.result === 'W' ? '#22c55e' : m.result === 'D' ? '#eab308' : '#ef4444';
+              const rl = m.result === 'W' ? 'G' : m.result === 'D' ? 'E' : 'P';
+              const dt = m.date ? new Date(m.date).toLocaleDateString('es-MX', {day:'2-digit',month:'short'}) : '-';
+              return `<tr style="border-top:1px solid var(--border);">
+                <td style="padding:8px;">${dt}</td>
+                <td style="padding:8px;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <img src="${m.opponent_logo}" style="width:20px;height:20px;border-radius:3px;" onerror="this.style.display='none'">
+                    ${m.opponent}
+                  </div>
+                </td>
+                <td style="text-align:center;padding:8px;">${m.home_away === 'H' ? '🏠' : '✈️'}</td>
+                <td style="text-align:center;padding:8px;font-weight:700;">${m.scored} - ${m.conceded}</td>
+                <td style="text-align:center;padding:8px;"><span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:${rc};color:white;font-weight:700;font-size:11px;">${rl}</span></td>
+                <td style="padding:8px;">
+                  <div style="display:flex;align-items:center;gap:4px;">
+                    <img src="${m.league_logo}" style="width:16px;height:16px;" onerror="this.style.display='none'">
+                    <span style="font-size:11px;color:var(--text2);">${m.league}</span>
+                  </div>
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+
+  el.innerHTML = html;
+}
+
+function _statBox(label, value, color) {
+  return `<div style="background:var(--card);border-radius:12px;padding:12px;text-align:center;">
+    <div style="font-size:18px;font-weight:800;color:${color};">${value}</div>
+    <div style="font-size:10px;color:var(--text2);margin-top:2px;">${label}</div>
+  </div>`;
+}
+
+function _splitStats(sp) {
+  if (!sp || sp.games === 0) return '<div style="color:var(--text2);font-size:12px;">Sin datos</div>';
+  return `
+    <div style="font-size:12px;line-height:2;">
+      <div>Partidos: <b>${sp.games}</b></div>
+      <div>Record: <span style="color:#22c55e;font-weight:700;">${sp.wins}G</span> <span style="color:#eab308;font-weight:700;">${sp.draws}E</span> <span style="color:#ef4444;font-weight:700;">${sp.losses}P</span></div>
+      <div>Win Rate: <b>${sp.win_pct}%</b></div>
+      <div>PPG: <b>${sp.ppg}</b></div>
+      <div>Goles: <b style="color:#22c55e;">${sp.avg_scored}</b> / Enc: <b style="color:#ef4444;">${sp.avg_conceded}</b></div>
+    </div>`;
+}
+
+function renderFormChart(chartData) {
+  if (!chartData || !chartData.length) return '';
+  const W = 500, H = 160, pad = 30;
+  const n = chartData.length;
+  const maxG = Math.max(...chartData.map(d => Math.max(d.scored, d.conceded)), 4);
+  const stepX = (W - pad * 2) / Math.max(n - 1, 1);
+
+  let scoredPath = '', concededPath = '', dots = '';
+  chartData.forEach((d, i) => {
+    const x = pad + i * stepX;
+    const ys = H - pad - (d.scored / maxG) * (H - pad * 2);
+    const yc = H - pad - (d.conceded / maxG) * (H - pad * 2);
+    if (i === 0) { scoredPath += `M${x},${ys}`; concededPath += `M${x},${yc}`; }
+    else { scoredPath += ` L${x},${ys}`; concededPath += ` L${x},${yc}`; }
+
+    const rc = d.result === 'W' ? '#22c55e' : d.result === 'D' ? '#eab308' : '#ef4444';
+    dots += `<circle cx="${x}" cy="${ys}" r="4" fill="#22c55e" stroke="var(--bg)" stroke-width="1.5"/>`;
+    dots += `<circle cx="${x}" cy="${yc}" r="4" fill="#ef4444" stroke="var(--bg)" stroke-width="1.5"/>`;
+    // Result indicator at bottom
+    dots += `<rect x="${x-8}" y="${H-18}" width="16" height="14" rx="3" fill="${rc}"/>`;
+    dots += `<text x="${x}" y="${H-8}" text-anchor="middle" fill="white" font-size="8" font-weight="700">${d.result === 'W' ? 'G' : d.result === 'D' ? 'E' : 'P'}</text>`;
+  });
+
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">
+    <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="var(--border)" stroke-width="0.5"/>
+    <text x="${pad-4}" y="${pad+4}" fill="var(--text2)" font-size="9" text-anchor="end">${maxG}</text>
+    <text x="${pad-4}" y="${H-pad+4}" fill="var(--text2)" font-size="9" text-anchor="end">0</text>
+    <path d="${scoredPath}" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${concededPath}" fill="none" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6,3"/>
+    ${dots}
+    <circle cx="${W-90}" cy="12" r="4" fill="#22c55e"/><text x="${W-82}" y="16" fill="var(--text2)" font-size="10">Anotados</text>
+    <circle cx="${W-90}" cy="28" r="4" fill="#ef4444"/><text x="${W-82}" y="32" fill="var(--text2)" font-size="10">Recibidos</text>
+  </svg>`;
+}

@@ -42,6 +42,10 @@
       <span class="sidebar-icon">🤖</span> BetIQ Bot
     </a>
 
+    <a class="sidebar-link" data-view="team-form" onclick="switchView('team-form')">
+      <span class="sidebar-icon">📊</span> Forma de Equipo
+    </a>
+
     <div class="sidebar-section-label">Deportes</div>
     <a class="sidebar-link" data-view="nba" onclick="switchView('nba')">
       <span class="sidebar-icon">🏀</span> NBA
@@ -283,6 +287,26 @@
     <div class="view-header"><h1>Standings</h1></div>
     <div class="league-filter" id="standingsFilter"></div>
     <div id="standingsContent"></div>
+  </div>
+
+  <!-- TEAM FORM DASHBOARD -->
+  <div class="view" id="view-team-form">
+    <div class="view-header"><h1>Forma de Equipo</h1></div>
+    <div style="padding:0 16px 16px;">
+      <div style="position:relative;">
+        <input type="text" id="teamSearchInput" placeholder="Buscar equipo... (ej: Real Madrid, Barcelona)"
+          style="width:100%;padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:15px;outline:none;box-sizing:border-box;"
+          oninput="debounceTeamSearch(this.value)" autocomplete="off">
+        <div id="teamSearchResults" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--card);border:1px solid var(--border);border-radius:0 0 12px 12px;max-height:240px;overflow-y:auto;z-index:100;"></div>
+      </div>
+    </div>
+    <div id="teamFormContent">
+      <div style="text-align:center;padding:60px 20px;color:var(--text2);">
+        <div style="font-size:48px;margin-bottom:16px;">📊</div>
+        <div style="font-size:18px;font-weight:600;margin-bottom:8px;">Dashboard de Forma</div>
+        <div style="font-size:14px;">Busca un equipo para ver su forma reciente, tendencias y splits home/away</div>
+      </div>
+    </div>
   </div>
 
   <!-- USAGE -->

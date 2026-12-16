@@ -790,6 +790,76 @@ def get_analysis(sport):
 
     return jsonify(result)
 
+def _get_team_form_quick(team_name):
+    """Quick form lookup for model calibration — returns form stats or None"""
+    cache_key = f"form_quick_{team_name}"
+    cached = get_cached(cache_key, 3600)
+    if cached:
+        return cached
+    team = _search_team(team_name)
+    if not team:
+        return None
+    fixtures = _get_team_fixtures(team["id"], 5)
+    if not fixtures:
+        return None
+    team_id = team["id"]
+    wins, draws, losses = 0, 0, 0
+    goals_scored, goals_conceded = [], []
+    home_wins, home_games, away_wins, away_games = 0, 0, 0, 0
+    for f in fixtures:
+        g = f.get("goals", {})
+        t = f.get("teams", {})
+        is_home = t.get("home", {}).get("id") == team_id
+        scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
+        conceded = (g.get("away", 0) or 0) if is_home else (g.get("home", 0) or 0)
+        goals_scored.append(scored)
+        goals_conceded.append(conceded)
+        if scored > conceded:
+            wins += 1
+            if is_home: home_wins += 1
+        elif scored == conceded:
+            draws += 1
+        else:
+            losses += 1
+        if is_home:
+            home_games += 1
+        else:
+            away_games += 1
+            if scored > conceded:
+                away_wins += 1
+    n = len(fixtures)
+    result = {
+        "team_id": team_id,
+        "games": n,
+        "wins": wins, "draws": draws, "losses": losses,
+        "ppg": round((wins * 3 + draws) / n, 2) if n > 0 else 0,
+        "win_rate": round(wins / n * 100) if n > 0 else 0,
+        "avg_scored": round(sum(goals_scored) / n, 2) if n > 0 else 0,
+        "avg_conceded": round(sum(goals_conceded) / n, 2) if n > 0 else 0,
+        "home_win_rate": round(home_wins / home_games * 100) if home_games > 0 else 0,
+        "away_win_rate": round(away_wins / away_games * 100) if away_games > 0 else 0,
+        "home_games": home_games,
+        "away_games": away_games,
+        "streak": _calc_streak([("W" if s > c else "D" if s == c else "L") for s, c in zip(goals_scored, goals_conceded)]),
+    }
+    set_cache(cache_key, result)
+    return result
+
+
+def _calc_streak(form_list):
+    """Calculate current streak: W3, L2, D1, etc."""
+    if not form_list:
+        return "?"
+    current = form_list[0]
+    count = 0
+    for r in form_list:
+        if r == current:
+            count += 1
+        else:
+            break
+    return f"{current}{count}"
+
+
 def _analyze(game, sport, min_prob=0):
     home, away = game.get("home_team"), game.get("away_team")
     ho, ao, do_ = [], [], []
@@ -810,8 +880,102 @@ def _analyze(game, sport, min_prob=0):
     elif dp > 0: pick, prob, odds = "Empate", dp, ad
     else: pick, prob, odds = home, hp, ah
     if prob < min_prob: return None
-    conf = "alta" if prob >= 75 else "media" if prob >= 65 else "baja"
-    return {"sport":sport,"match":f"{home} vs {away}","home":home,"away":away,"start_time":game.get("commence_time"),"pick":pick,"probability":round(prob,1),"odds_decimal":round(odds,2),"confidence":conf,"confidence_score":round(prob,1),"home_prob":round(hp,1),"away_prob":round(ap,1),"draw_prob":round(dp,1)}
+
+    # === RECALIBRATED CONFIDENCE ===
+    # Instead of only using implied probability from odds,
+    # cross-reference with real team stats for football leagues
+    football_sports = {"laliga","premier","seriea","ligamx","champions","copadelrey",
+                       "bundesliga","copaitalia","ligue1","carabao","dfbpokal","mls"}
+    form_bonus = 0
+    form_data = None
+
+    if sport in football_sports:
+        # Try to get real form data for the picked team
+        picked_team = home if pick == home else away if pick == away else None
+        opponent_team = away if pick == home else home if pick == away else None
+
+        if picked_team:
+            form_data = _get_team_form_quick(picked_team)
+            opp_form = _get_team_form_quick(opponent_team) if opponent_team else None
+
+            if form_data:
+                # Bonus/penalty based on real form
+                # Win rate bonus: >70% = +8, >50% = +3, <30% = -10
+                wr = form_data["win_rate"]
+                if wr >= 80: form_bonus += 10
+                elif wr >= 60: form_bonus += 5
+                elif wr >= 40: form_bonus += 0
+                elif wr >= 20: form_bonus -= 5
+                else: form_bonus -= 12
+
+                # Streak bonus
+                streak = form_data["streak"]
+                if streak.startswith("W"):
+                    streak_len = int(streak[1:]) if len(streak) > 1 else 1
+                    form_bonus += min(streak_len * 2, 8)
+                elif streak.startswith("L"):
+                    streak_len = int(streak[1:]) if len(streak) > 1 else 1
+                    form_bonus -= min(streak_len * 3, 12)
+
+                # Home/away advantage
+                if pick == home and form_data["home_games"] > 0:
+                    if form_data["home_win_rate"] >= 80: form_bonus += 5
+                    elif form_data["home_win_rate"] <= 20: form_bonus -= 5
+                elif pick == away and form_data["away_games"] > 0:
+                    if form_data["away_win_rate"] >= 60: form_bonus += 3
+                    elif form_data["away_win_rate"] <= 20: form_bonus -= 5
+
+                # Scoring vs conceding balance
+                goal_diff = form_data["avg_scored"] - form_data["avg_conceded"]
+                if goal_diff >= 1.5: form_bonus += 5
+                elif goal_diff >= 0.5: form_bonus += 2
+                elif goal_diff <= -0.5: form_bonus -= 5
+                elif goal_diff <= -1.0: form_bonus -= 8
+
+            # Opponent form penalty/bonus
+            if opp_form:
+                opp_wr = opp_form["win_rate"]
+                if opp_wr >= 80: form_bonus -= 8  # Facing a hot team
+                elif opp_wr >= 60: form_bonus -= 3
+                elif opp_wr <= 20: form_bonus += 5  # Facing a cold team
+
+    # Adjusted confidence score
+    adjusted_prob = max(min(prob + form_bonus, 95), 10)
+
+    # Stricter thresholds — alta must be backed by strong stats
+    if form_data:
+        # Football with form data: be strict
+        if adjusted_prob >= 78 and form_bonus >= 5:
+            conf = "alta"
+        elif adjusted_prob >= 65 and form_bonus >= 0:
+            conf = "media"
+        else:
+            conf = "baja"
+    else:
+        # US sports / no form data: use odds only but stricter
+        if prob >= 80:
+            conf = "alta"
+        elif prob >= 68:
+            conf = "media"
+        else:
+            conf = "baja"
+
+    return {
+        "sport": sport, "match": f"{home} vs {away}",
+        "home": home, "away": away,
+        "start_time": game.get("commence_time"),
+        "pick": pick,
+        "probability": round(prob, 1),
+        "odds_decimal": round(odds, 2),
+        "confidence": conf,
+        "confidence_score": round(adjusted_prob, 1),
+        "home_prob": round(hp, 1),
+        "away_prob": round(ap, 1),
+        "draw_prob": round(dp, 1),
+        "form_bonus": form_bonus,
+        "form_streak": form_data["streak"] if form_data else None,
+        "form_ppg": form_data["ppg"] if form_data else None,
+    }
 
 @app.route("/api/ticket/generate")
 def generate_ticket():
@@ -3200,6 +3364,266 @@ def nba_defensive_rankings():
         }
         set_cache(cache_key, result)
         return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# =============================================================
+# TEAM FORM DASHBOARD — Forma, tendencias, home/away splits
+# =============================================================
+@app.route("/api/team/form/<team_name>")
+def get_team_form(team_name):
+    """Dashboard completo de forma de un equipo"""
+    last_n = int(request.args.get("last", 10))
+    cache_key = f"team_form_{team_name}_{last_n}"
+    cached = get_cached(cache_key, 1800)  # 30 min cache
+    if cached:
+        return jsonify(cached)
+
+    team = _search_team(team_name)
+    if not team:
+        return jsonify({"error": f"Equipo '{team_name}' no encontrado"}), 404
+
+    fixtures = _get_team_fixtures(team["id"], last_n)
+    if not fixtures:
+        return jsonify({"error": "No hay partidos recientes"}), 404
+
+    team_id = team["id"]
+    matches = []
+    home_matches = []
+    away_matches = []
+    form_letters = []
+    goals_scored_list = []
+    goals_conceded_list = []
+    points_list = []  # 3=W, 1=D, 0=L for trend
+
+    for f in fixtures:
+        g = f.get("goals", {})
+        t = f.get("teams", {})
+        fix_info = f.get("fixture", {})
+        league_info = f.get("league", {})
+        is_home = t.get("home", {}).get("id") == team_id
+        scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
+        conceded = (g.get("away", 0) or 0) if is_home else (g.get("home", 0) or 0)
+        opponent = t.get("away", {}).get("name", "") if is_home else t.get("home", {}).get("name", "")
+        opponent_logo = t.get("away", {}).get("logo", "") if is_home else t.get("home", {}).get("logo", "")
+
+        if scored > conceded:
+            result = "W"
+            pts = 3
+        elif scored == conceded:
+            result = "D"
+            pts = 1
+        else:
+            result = "L"
+            pts = 0
+
+        match_data = {
+            "date": fix_info.get("date", ""),
+            "opponent": opponent,
+            "opponent_logo": opponent_logo,
+            "home_away": "H" if is_home else "A",
+            "scored": scored,
+            "conceded": conceded,
+            "result": result,
+            "league": league_info.get("name", ""),
+            "league_logo": league_info.get("logo", ""),
+        }
+        matches.append(match_data)
+        form_letters.append(result)
+        goals_scored_list.append(scored)
+        goals_conceded_list.append(conceded)
+        points_list.append(pts)
+
+        if is_home:
+            home_matches.append(match_data)
+        else:
+            away_matches.append(match_data)
+
+    # Get fixture stats for the most recent 5 matches (save API calls)
+    shots_list = []
+    shots_on_list = []
+    corners_list = []
+    possession_list = []
+    for fix in fixtures[:5]:
+        fid = fix.get("fixture", {}).get("id")
+        if fid:
+            fstats = _get_fixture_stats(fid)
+            for s in fstats:
+                if s.get("team", {}).get("id") == team_id:
+                    stats_data = s.get("statistics", [])
+                    sh = _extract_stat(stats_data, "Total Shots")
+                    so = _extract_stat(stats_data, "Shots on Goal")
+                    co = _extract_stat(stats_data, "Corner Kicks")
+                    po = _extract_stat(stats_data, "Ball Possession")
+                    if isinstance(sh, (int, float)):
+                        shots_list.append(sh)
+                    if isinstance(so, (int, float)):
+                        shots_on_list.append(so)
+                    if isinstance(co, (int, float)):
+                        corners_list.append(co)
+                    if po and isinstance(po, str) and "%" in po:
+                        try:
+                            possession_list.append(float(po.replace("%", "")))
+                        except:
+                            pass
+                    elif isinstance(po, (int, float)):
+                        possession_list.append(po)
+
+    n = len(matches)
+
+    def safe_avg(lst):
+        return round(sum(lst) / len(lst), 2) if lst else 0
+
+    # Home/Away splits
+    def calc_split(match_list):
+        if not match_list:
+            return {"games": 0, "wins": 0, "draws": 0, "losses": 0, "goals_scored": 0,
+                    "goals_conceded": 0, "avg_scored": 0, "avg_conceded": 0, "win_pct": 0, "ppg": 0}
+        w = sum(1 for m in match_list if m["result"] == "W")
+        d = sum(1 for m in match_list if m["result"] == "D")
+        l = sum(1 for m in match_list if m["result"] == "L")
+        gs = sum(m["scored"] for m in match_list)
+        gc = sum(m["conceded"] for m in match_list)
+        gn = len(match_list)
+        return {
+            "games": gn, "wins": w, "draws": d, "losses": l,
+            "goals_scored": gs, "goals_conceded": gc,
+            "avg_scored": round(gs / gn, 2), "avg_conceded": round(gc / gn, 2),
+            "win_pct": round(w / gn * 100), "ppg": round((w * 3 + d) / gn, 2),
+        }
+
+    # Trend calculation — compare last 5 vs previous 5
+    recent_5 = points_list[:5] if len(points_list) >= 5 else points_list
+    prev_5 = points_list[5:10] if len(points_list) >= 10 else points_list[len(recent_5):]
+    recent_ppg = safe_avg(recent_5)
+    prev_ppg = safe_avg(prev_5) if prev_5 else recent_ppg
+
+    if recent_ppg > prev_ppg + 0.3:
+        trend = "subiendo"
+        trend_icon = "🔥"
+    elif recent_ppg < prev_ppg - 0.3:
+        trend = "bajando"
+        trend_icon = "📉"
+    else:
+        trend = "estable"
+        trend_icon = "➡️"
+
+    # Goals trend
+    recent_goals = goals_scored_list[:5] if len(goals_scored_list) >= 5 else goals_scored_list
+    prev_goals = goals_scored_list[5:10] if len(goals_scored_list) >= 10 else []
+    recent_conceded = goals_conceded_list[:5] if len(goals_conceded_list) >= 5 else goals_conceded_list
+    prev_conceded = goals_conceded_list[5:10] if len(goals_conceded_list) >= 10 else []
+
+    # Over 2.5 rate
+    over25_count = sum(1 for s, c in zip(goals_scored_list, goals_conceded_list) if s + c > 2.5)
+    over25_pct = round(over25_count / n * 100) if n > 0 else 0
+
+    # Clean sheets
+    clean_sheets = sum(1 for c in goals_conceded_list if c == 0)
+
+    # Failed to score
+    failed_to_score = sum(1 for s in goals_scored_list if s == 0)
+
+    # Points per game chart data (for trend graph)
+    # We want most recent first → reversed for chronological display
+    chart_data = []
+    for i, m in enumerate(reversed(matches)):
+        pts = 3 if m["result"] == "W" else 1 if m["result"] == "D" else 0
+        chart_data.append({
+            "game": i + 1,
+            "opponent": m["opponent"],
+            "result": m["result"],
+            "scored": m["scored"],
+            "conceded": m["conceded"],
+            "points": pts,
+            "home_away": m["home_away"],
+            "date": m["date"],
+        })
+
+    result = {
+        "team": {
+            "name": team["name"],
+            "logo": team.get("logo", ""),
+            "id": team_id,
+        },
+        "form": "".join(form_letters[:5]),  # Last 5 as WDLWW
+        "form_full": "".join(form_letters),  # All matches
+        "matches": matches,
+        "stats": {
+            "games": n,
+            "wins": sum(1 for r in form_letters if r == "W"),
+            "draws": sum(1 for r in form_letters if r == "D"),
+            "losses": sum(1 for r in form_letters if r == "L"),
+            "goals_scored": sum(goals_scored_list),
+            "goals_conceded": sum(goals_conceded_list),
+            "avg_scored": safe_avg(goals_scored_list),
+            "avg_conceded": safe_avg(goals_conceded_list),
+            "avg_shots": safe_avg(shots_list),
+            "avg_shots_on": safe_avg(shots_on_list),
+            "avg_corners": safe_avg(corners_list),
+            "avg_possession": safe_avg(possession_list),
+            "over_25_pct": over25_pct,
+            "clean_sheets": clean_sheets,
+            "failed_to_score": failed_to_score,
+            "ppg": round((sum(1 for r in form_letters if r == "W") * 3 +
+                          sum(1 for r in form_letters if r == "D")) / n, 2) if n > 0 else 0,
+        },
+        "splits": {
+            "home": calc_split(home_matches),
+            "away": calc_split(away_matches),
+        },
+        "trend": {
+            "direction": trend,
+            "icon": trend_icon,
+            "recent_ppg": recent_ppg,
+            "prev_ppg": prev_ppg,
+            "recent_avg_goals": safe_avg(recent_goals),
+            "prev_avg_goals": safe_avg(prev_goals) if prev_goals else None,
+            "recent_avg_conceded": safe_avg(recent_conceded),
+            "prev_avg_conceded": safe_avg(prev_conceded) if prev_conceded else None,
+        },
+        "chart": chart_data,
+    }
+
+    set_cache(cache_key, result)
+    return jsonify(result)
+
+
+@app.route("/api/team/search/<query>")
+def search_teams(query):
+    """Search teams by name for the form dashboard"""
+    cache_key = f"team_search_list_{query}"
+    cached = get_cached(cache_key, 3600)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        search_names = [query]
+        normalized = _normalize_team_name(query)
+        if normalized != query:
+            search_names.append(normalized)
+
+        results = []
+        seen = set()
+        for sn in search_names:
+            resp = requests.get(f"{FOOTBALL_API_BASE}/teams",
+                headers={"x-apisports-key": FOOTBALL_API_KEY},
+                params={"search": sn}, timeout=10)
+            track_api("sports_api")
+            if resp.status_code == 200:
+                for t in resp.json().get("response", [])[:8]:
+                    tid = t["team"]["id"]
+                    if tid not in seen:
+                        seen.add(tid)
+                        results.append({
+                            "id": tid,
+                            "name": t["team"]["name"],
+                            "logo": t["team"].get("logo", ""),
+                            "country": t["team"].get("country", ""),
+                        })
+        set_cache(cache_key, results)
+        return jsonify(results)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
