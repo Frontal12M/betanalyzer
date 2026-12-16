@@ -742,17 +742,168 @@ def update_budget():
 # =============================================================
 # AUTO-RESOLVE TICKETS — checks results automatically
 # =============================================================
+def _fuzzy_match(name1, name2):
+    """Compare team names ignoring accents and case"""
+    import unicodedata
+    def norm(s):
+        s = unicodedata.normalize("NFD", s)
+        s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+        return s.lower().strip()
+    return norm(name1) == norm(name2) or norm(name1) in norm(name2) or norm(name2) in norm(name1)
+
+def _check_pick_result(pick_text, home_name, away_name, home_score, away_score):
+    """Check if a pick won given the final score. Handles Ganador, Over/Under, BTTS."""
+    total = home_score + away_score
+    pick_lower = pick_text.lower().strip()
+
+    # Over/Under picks
+    if "over" in pick_lower:
+        try:
+            line = float(pick_lower.replace("over", "").strip())
+            return total > line
+        except:
+            return total > 2.5
+    if "under" in pick_lower:
+        try:
+            line = float(pick_lower.replace("under", "").strip())
+            return total < line
+        except:
+            return total < 2.5
+
+    # BTTS (Both Teams To Score)
+    if "btts" in pick_lower and ("si" in pick_lower or "yes" in pick_lower):
+        return home_score > 0 and away_score > 0
+    if "btts" in pick_lower and ("no" in pick_lower):
+        return home_score == 0 or away_score == 0
+
+    # Empate / Draw
+    if pick_lower in ("empate", "draw", "x"):
+        return home_score == away_score
+
+    # Ganador — check if picked team name matches winner
+    if home_score > away_score:
+        winner = home_name
+    elif away_score > home_score:
+        winner = away_name
+    else:
+        winner = "Empate"
+
+    # Check if pick contains the winner name
+    if _fuzzy_match(pick_text, winner):
+        return True
+    if "gana" in pick_lower:
+        team_name = pick_lower.replace("gana", "").strip()
+        return _fuzzy_match(team_name, winner)
+
+    return pick_text == winner
+
+def _resolve_pick_score(pick, scores_cache):
+    """Try to find the score for a pick. Returns (home_score, away_score) or None."""
+    home = pick.get("home", "")
+    away = pick.get("away", "")
+    sport = pick.get("sport", "")
+
+    # 1. Try The Odds API scores
+    if sport and sport in SPORTS:
+        cache_key = f"scores_{sport}"
+        scores_data = scores_cache.get(cache_key)
+        if scores_data is None:
+            try:
+                resp = requests.get(
+                    f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
+                    params={"apiKey": ODDS_API_KEY, "daysFrom": 3},
+                    timeout=10
+                )
+                track_api("odds_api")
+                if resp.status_code == 200:
+                    scores_data = resp.json()
+                    scores_cache[cache_key] = scores_data
+            except:
+                scores_data = []
+                scores_cache[cache_key] = scores_data
+
+        if scores_data:
+            for game in scores_data:
+                gh = game.get("home_team", "")
+                ga = game.get("away_team", "")
+                if (_fuzzy_match(gh, home) and _fuzzy_match(ga, away)) or (_fuzzy_match(gh, away) and _fuzzy_match(ga, home)):
+                    if game.get("completed"):
+                        scores = game.get("scores", [])
+                        hs, aws = 0, 0
+                        for sc in scores:
+                            if _fuzzy_match(sc.get("name", ""), home): hs = int(sc.get("score", 0) or 0)
+                            elif _fuzzy_match(sc.get("name", ""), away): aws = int(sc.get("score", 0) or 0)
+                        return (hs, aws)
+                    else:
+                        return None  # Game found but not completed
+
+    # 2. Fallback: API-Football (for Copa del Rey, etc.)
+    football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal"}
+    if sport in football_leagues:
+        cache_key = f"apifootball_scores_{sport}"
+        fb_data = scores_cache.get(cache_key)
+        if fb_data is None:
+            try:
+                headers = {"x-apisports-key": FOOTBALL_API_KEY}
+                # Search fixtures from last 2 days
+                yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+                today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                league_id = FOOTBALL_LEAGUES.get(sport)
+                if league_id:
+                    all_fix = []
+                    for d in [yesterday, today]:
+                        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                            headers=headers, params={"league": league_id, "season": 2026, "date": d}, timeout=10)
+                        track_api("sports_api")
+                        if resp.status_code == 200:
+                            all_fix.extend(resp.json().get("response", []))
+                    # Also try without date filter using last param
+                    if not all_fix:
+                        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                            headers=headers, params={"league": league_id, "season": 2026, "last": 20}, timeout=10)
+                        track_api("sports_api")
+                        if resp.status_code == 200:
+                            all_fix = resp.json().get("response", [])
+                    fb_data = all_fix
+                    scores_cache[cache_key] = fb_data
+                else:
+                    fb_data = []
+                    scores_cache[cache_key] = fb_data
+            except:
+                fb_data = []
+                scores_cache[cache_key] = fb_data
+
+        if fb_data:
+            for fix in fb_data:
+                fh = fix.get("teams", {}).get("home", {}).get("name", "")
+                fa = fix.get("teams", {}).get("away", {}).get("name", "")
+                status = fix.get("fixture", {}).get("status", {}).get("short", "")
+                if (_fuzzy_match(fh, home) and _fuzzy_match(fa, away)) or (_fuzzy_match(fh, away) and _fuzzy_match(fa, home)):
+                    if status in ("FT", "AET", "PEN"):
+                        goals = fix.get("goals", {})
+                        hs = goals.get("home", 0) or 0
+                        aws = goals.get("away", 0) or 0
+                        # Make sure home/away match correctly
+                        if _fuzzy_match(fh, home):
+                            return (hs, aws)
+                        else:
+                            return (aws, hs)
+                    elif status in ("NS", "TBD", "PST", "CANC"):
+                        return None  # Not started yet
+
+    return None  # Score not found
+
 @app.route("/api/tickets/auto-resolve", methods=["POST"])
 def auto_resolve_tickets():
     """Check finished games and resolve pending tickets automatically"""
     data = load_tickets()
     resolved = []
+    scores_cache = {}
 
     for ticket in data["tickets"]:
         if ticket["status"] != "pending":
             continue
 
-        # Check if game time has passed + 3 hours (game should be over)
         picks = ticket.get("picks", [])
         if not picks:
             continue
@@ -765,11 +916,9 @@ def auto_resolve_tickets():
             if not start_time:
                 all_resolved = False
                 continue
-
             try:
                 game_time = datetime.fromisoformat(start_time.replace("Z", "+00:00"))
                 now = datetime.now(timezone.utc)
-                # Game must be at least 3 hours old to be finished
                 if now < game_time + timedelta(hours=3):
                     all_resolved = False
                     continue
@@ -777,65 +926,17 @@ def auto_resolve_tickets():
                 all_resolved = False
                 continue
 
-            # Try to get the score via The Odds API scores endpoint
-            sport = pick.get("sport", "")
-            if sport and sport in SPORTS:
-                try:
-                    cache_key = f"scores_{sport}"
-                    scores_data = get_cached(cache_key, CACHE_TTL_RESULTS)
-                    if not scores_data:
-                        resp = requests.get(
-                            f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-                            params={"apiKey": ODDS_API_KEY, "daysFrom": 2},
-                            timeout=10
-                        )
-                        track_api("odds_api")
-                        if resp.status_code == 200:
-                            scores_data = resp.json()
-                            set_cache(cache_key, scores_data)
-
-                    if scores_data:
-                        # Find the matching game
-                        home = pick.get("home", "")
-                        away = pick.get("away", "")
-                        picked_team = pick.get("pick", "")
-
-                        for game in scores_data:
-                            if game.get("home_team") == home and game.get("away_team") == away:
-                                if game.get("completed"):
-                                    scores = game.get("scores", [])
-                                    home_score = 0
-                                    away_score = 0
-                                    for sc in scores:
-                                        if sc.get("name") == home:
-                                            home_score = int(sc.get("score", 0) or 0)
-                                        elif sc.get("name") == away:
-                                            away_score = int(sc.get("score", 0) or 0)
-
-                                    # Determine winner
-                                    if home_score > away_score:
-                                        winner = home
-                                    elif away_score > home_score:
-                                        winner = away
-                                    else:
-                                        winner = "Empate"
-
-                                    pick["result"] = f"{home_score}-{away_score}"
-                                    pick["winner"] = winner
-
-                                    if picked_team != winner:
-                                        all_won = False
-                                else:
-                                    all_resolved = False
-                                break
-                        else:
-                            all_resolved = False
-                    else:
-                        all_resolved = False
-                except:
-                    all_resolved = False
-            else:
+            result = _resolve_pick_score(pick, scores_cache)
+            if result is None:
                 all_resolved = False
+                continue
+
+            home_score, away_score = result
+            pick["result"] = f"{home_score}-{away_score}"
+            pick_won = _check_pick_result(pick.get("pick", ""), pick.get("home", ""), pick.get("away", ""), home_score, away_score)
+            pick["won"] = pick_won
+            if not pick_won:
+                all_won = False
 
         if all_resolved and picks:
             ticket["status"] = "won" if all_won else "lost"
@@ -869,7 +970,7 @@ def health():
 # BACKGROUND AUTO-RESOLVER (runs every 5 min)
 # =============================================================
 def auto_resolve_loop():
-    """Background thread that auto-resolves tickets every 5 minutes"""
+    """Background thread that auto-resolves tickets every 5 minutes using shared resolver logic"""
     while True:
         time.sleep(AUTO_RESOLVE_INTERVAL)
         try:
@@ -878,6 +979,9 @@ def auto_resolve_loop():
                 pending = [t for t in data["tickets"] if t["status"] == "pending"]
                 if not pending:
                     continue
+
+                scores_cache = {}
+                any_changed = False
 
                 for ticket in pending:
                     picks = ticket.get("picks", [])
@@ -902,49 +1006,17 @@ def auto_resolve_loop():
                             all_resolved = False
                             continue
 
-                        sport = pick.get("sport", "")
-                        if sport and sport in SPORTS:
-                            try:
-                                cache_key = f"scores_{sport}"
-                                scores_data = get_cached(cache_key, CACHE_TTL_RESULTS)
-                                if not scores_data:
-                                    resp = requests.get(
-                                        f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-                                        params={"apiKey": ODDS_API_KEY, "daysFrom": 2},
-                                        timeout=10
-                                    )
-                                    track_api("odds_api")
-                                    if resp.status_code == 200:
-                                        scores_data = resp.json()
-                                        set_cache(cache_key, scores_data)
-
-                                if scores_data:
-                                    home = pick.get("home", "")
-                                    away = pick.get("away", "")
-                                    picked_team = pick.get("pick", "")
-                                    for game in scores_data:
-                                        if game.get("home_team") == home and game.get("away_team") == away:
-                                            if game.get("completed"):
-                                                scores = game.get("scores", [])
-                                                hs, as_ = 0, 0
-                                                for sc in scores:
-                                                    if sc.get("name") == home: hs = int(sc.get("score", 0) or 0)
-                                                    elif sc.get("name") == away: as_ = int(sc.get("score", 0) or 0)
-                                                winner = home if hs > as_ else away if as_ > hs else "Empate"
-                                                pick["result"] = f"{hs}-{as_}"
-                                                pick["winner"] = winner
-                                                if picked_team != winner: all_won = False
-                                            else:
-                                                all_resolved = False
-                                            break
-                                    else:
-                                        all_resolved = False
-                                else:
-                                    all_resolved = False
-                            except:
-                                all_resolved = False
-                        else:
+                        result = _resolve_pick_score(pick, scores_cache)
+                        if result is None:
                             all_resolved = False
+                            continue
+
+                        home_score, away_score = result
+                        pick["result"] = f"{home_score}-{away_score}"
+                        pick_won = _check_pick_result(pick.get("pick", ""), pick.get("home", ""), pick.get("away", ""), home_score, away_score)
+                        pick["won"] = pick_won
+                        if not pick_won:
+                            all_won = False
 
                     if all_resolved and picks:
                         ticket["status"] = "won" if all_won else "lost"
@@ -953,8 +1025,11 @@ def auto_resolve_loop():
                         else:
                             ticket["payout"] = 0
                         ticket["resolved_at"] = datetime.now(timezone.utc).isoformat()
+                        any_changed = True
+                        print(f"[Auto-resolve] Ticket #{ticket['id']} -> {ticket['status']}")
 
-                save_tickets(data)
+                if any_changed:
+                    save_tickets(data)
         except Exception as e:
             print(f"[Auto-resolve error] {e}")
 
@@ -2353,6 +2428,136 @@ def auto_generate_league_tickets():
     
     save_tickets(data)
     return jsonify({"generated": len(generated), "league": league_name, "tickets": generated})
+
+
+# =============================================================
+# TRACKER DE ACIERTOS + ROI + KELLY
+# =============================================================
+@app.route("/api/stats/tracker")
+def stats_tracker():
+    """Analyze ticket history for hit rates by sport, confidence, strategy"""
+    data = load_tickets()
+    tickets = data.get("tickets", [])
+    if not tickets:
+        return jsonify({"error": "No hay tickets en el historial"})
+
+    # Overall stats
+    total = len(tickets)
+    won = [t for t in tickets if t.get("status") == "won"]
+    lost = [t for t in tickets if t.get("status") == "lost"]
+    pending = [t for t in tickets if t.get("status") == "pending"]
+
+    # Analyze individual picks across all tickets
+    all_picks = []
+    for t in tickets:
+        for p in t.get("picks", []):
+            all_picks.append({
+                "sport": p.get("sport", ""),
+                "pick": p.get("pick", ""),
+                "match": p.get("match", ""),
+                "odds": p.get("odds_decimal", 0),
+                "probability": p.get("probability", p.get("confidence_score", 0)),
+                "confidence": p.get("confidence", ""),
+                "ticket_status": t.get("status", "pending"),
+                "ticket_id": t.get("id"),
+                "strategy": t.get("strategy", "manual")
+            })
+
+    # Hit rate by sport
+    by_sport = {}
+    for p in all_picks:
+        s = p["sport"] or "otro"
+        if s not in by_sport:
+            by_sport[s] = {"total": 0, "won": 0, "lost": 0, "pending": 0, "total_odds": 0}
+        by_sport[s]["total"] += 1
+        by_sport[s]["total_odds"] += p["odds"]
+        if p["ticket_status"] == "won":
+            by_sport[s]["won"] += 1
+        elif p["ticket_status"] == "lost":
+            by_sport[s]["lost"] += 1
+        else:
+            by_sport[s]["pending"] += 1
+
+    for s in by_sport:
+        d = by_sport[s]
+        resolved = d["won"] + d["lost"]
+        d["hit_rate"] = round(d["won"] / resolved * 100, 1) if resolved else 0
+        d["avg_odds"] = round(d["total_odds"] / d["total"], 2) if d["total"] else 0
+
+    # Hit rate by confidence level
+    by_confidence = {}
+    for p in all_picks:
+        c = p["confidence"] or "sin_conf"
+        if c not in by_confidence:
+            by_confidence[c] = {"total": 0, "won": 0, "lost": 0, "pending": 0}
+        by_confidence[c]["total"] += 1
+        if p["ticket_status"] == "won":
+            by_confidence[c]["won"] += 1
+        elif p["ticket_status"] == "lost":
+            by_confidence[c]["lost"] += 1
+        else:
+            by_confidence[c]["pending"] += 1
+    for c in by_confidence:
+        d = by_confidence[c]
+        resolved = d["won"] + d["lost"]
+        d["hit_rate"] = round(d["won"] / resolved * 100, 1) if resolved else 0
+
+    # Hit rate by strategy
+    by_strategy = {}
+    for t in tickets:
+        st = t.get("strategy", "MANUAL")
+        if st not in by_strategy:
+            by_strategy[st] = {"total": 0, "won": 0, "lost": 0, "pending": 0, "total_bet": 0, "total_payout": 0}
+        by_strategy[st]["total"] += 1
+        by_strategy[st]["total_bet"] += t.get("amount", 100)
+        if t.get("status") == "won":
+            by_strategy[st]["won"] += 1
+            by_strategy[st]["total_payout"] += t.get("payout", 0)
+        elif t.get("status") == "lost":
+            by_strategy[st]["lost"] += 1
+    for st in by_strategy:
+        d = by_strategy[st]
+        resolved = d["won"] + d["lost"]
+        d["hit_rate"] = round(d["won"] / resolved * 100, 1) if resolved else 0
+        d["roi"] = round((d["total_payout"] - d["total_bet"]) / d["total_bet"] * 100, 1) if d["total_bet"] else 0
+
+    # ROI calculation
+    total_bet = sum(t.get("amount", 100) for t in tickets if t.get("status") in ("won", "lost"))
+    total_payout = sum(t.get("payout", 0) for t in tickets if t.get("status") == "won")
+    roi = round((total_payout - total_bet) / total_bet * 100, 1) if total_bet else 0
+
+    # Kelly Criterion for next bets — based on historical hit rate
+    resolved_tickets = [t for t in tickets if t.get("status") in ("won", "lost")]
+    win_rate = len(won) / len(resolved_tickets) if resolved_tickets else 0.5
+    avg_odds = sum(t.get("combined_odds", 1) for t in tickets) / len(tickets) if tickets else 1.5
+    # Kelly = (bp - q) / b where b = odds-1, p = win_rate, q = 1-p
+    b = avg_odds - 1
+    kelly_pct = round(max(0, (b * win_rate - (1 - win_rate)) / b) * 100, 1) if b > 0 else 0
+
+    return jsonify({
+        "overview": {
+            "total_tickets": total,
+            "won": len(won),
+            "lost": len(lost),
+            "pending": len(pending),
+            "hit_rate": round(len(won) / (len(won) + len(lost)) * 100, 1) if (len(won) + len(lost)) else 0,
+            "total_picks": len(all_picks),
+            "total_bet": total_bet,
+            "total_payout": total_payout,
+            "roi": roi,
+            "net_profit": round(total_payout - total_bet, 2)
+        },
+        "by_sport": by_sport,
+        "by_confidence": by_confidence,
+        "by_strategy": by_strategy,
+        "kelly": {
+            "win_rate": round(win_rate * 100, 1),
+            "avg_odds": round(avg_odds, 2),
+            "kelly_pct": kelly_pct,
+            "recommended_bet": round(kelly_pct / 100 * data.get("budget", 100), 2),
+            "note": "Kelly sugiere apostar este % de tu bankroll por ticket"
+        }
+    })
 
 
 # =============================================================
