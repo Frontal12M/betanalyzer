@@ -1854,9 +1854,38 @@ openMatchDetail = async function(...args) {
 };
 
 // =============================================================
-// TEAM FORM DASHBOARD
+// TEAM FORM DASHBOARD (Futbol + NBA/NFL/NHL)
 // =============================================================
 let _teamSearchTimer = null;
+let _formSport = "futbol";
+
+const US_TEAMS = {
+  nba: ["Atlanta Hawks","Boston Celtics","Brooklyn Nets","Charlotte Hornets","Chicago Bulls","Cleveland Cavaliers","Dallas Mavericks","Denver Nuggets","Detroit Pistons","Golden State Warriors","Houston Rockets","Indiana Pacers","Los Angeles Clippers","Los Angeles Lakers","Memphis Grizzlies","Miami Heat","Milwaukee Bucks","Minnesota Timberwolves","New Orleans Pelicans","New York Knicks","Oklahoma City Thunder","Orlando Magic","Philadelphia 76ers","Phoenix Suns","Portland Trail Blazers","Sacramento Kings","San Antonio Spurs","Toronto Raptors","Utah Jazz","Washington Wizards"],
+  nfl: ["Arizona Cardinals","Atlanta Falcons","Baltimore Ravens","Buffalo Bills","Carolina Panthers","Chicago Bears","Cincinnati Bengals","Cleveland Browns","Dallas Cowboys","Denver Broncos","Detroit Lions","Green Bay Packers","Houston Texans","Indianapolis Colts","Jacksonville Jaguars","Kansas City Chiefs","Las Vegas Raiders","Los Angeles Chargers","Los Angeles Rams","Miami Dolphins","Minnesota Vikings","New England Patriots","New Orleans Saints","New York Giants","New York Jets","Philadelphia Eagles","Pittsburgh Steelers","San Francisco 49ers","Seattle Seahawks","Tampa Bay Buccaneers","Tennessee Titans","Washington Commanders"],
+  nhl: ["Anaheim Ducks","Arizona Coyotes","Boston Bruins","Buffalo Sabres","Calgary Flames","Carolina Hurricanes","Chicago Blackhawks","Colorado Avalanche","Columbus Blue Jackets","Dallas Stars","Detroit Red Wings","Edmonton Oilers","Florida Panthers","Los Angeles Kings","Minnesota Wild","Montreal Canadiens","Nashville Predators","New Jersey Devils","New York Islanders","New York Rangers","Ottawa Senators","Philadelphia Flyers","Pittsburgh Penguins","San Jose Sharks","Seattle Kraken","St. Louis Blues","Tampa Bay Lightning","Toronto Maple Leafs","Vancouver Canucks","Vegas Golden Knights","Washington Capitals","Winnipeg Jets"],
+};
+
+function setFormSport(sport) {
+  _formSport = sport;
+  // Update button styles
+  ["Futbol","Nba","Nfl","Nhl"].forEach(s => {
+    const btn = document.getElementById("formSport" + s);
+    if (btn) {
+      if (s.toLowerCase() === sport || (sport === "futbol" && s === "Futbol")) {
+        btn.style.background = "var(--accent)";
+        btn.style.color = "var(--bg)";
+      } else {
+        btn.style.background = "var(--card)";
+        btn.style.color = "var(--text)";
+      }
+    }
+  });
+  document.getElementById("teamSearchInput").value = "";
+  document.getElementById("teamSearchResults").style.display = "none";
+  const placeholders = {futbol:"Real Madrid, Barcelona, Liverpool",nba:"Lakers, Celtics, Warriors",nfl:"Chiefs, Cowboys, Eagles",nhl:"Bruins, Rangers, Oilers"};
+  document.getElementById("teamSearchInput").placeholder = "Buscar equipo... (ej: " + (placeholders[sport]||"") + ")";
+}
+
 function debounceTeamSearch(query) {
   clearTimeout(_teamSearchTimer);
   if (query.length < 2) {
@@ -1870,20 +1899,38 @@ async function searchTeams(query) {
   const el = document.getElementById("teamSearchResults");
   el.style.display = "block";
   el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">Buscando...</div>';
-  const data = await api(`/api/team/search/${encodeURIComponent(query)}`);
-  if (!data || !data.length) {
-    el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">No se encontraron equipos</div>';
-    return;
-  }
-  el.innerHTML = data.map(t => `
-    <div onclick="selectTeam('${t.name.replace(/'/g, "\\'")}','${t.logo}')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background 0.15s;" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background='transparent'">
-      <img src="${t.logo}" alt="" style="width:28px;height:28px;border-radius:4px;" onerror="this.style.display='none'">
-      <div>
-        <div style="font-weight:600;font-size:14px;">${t.name}</div>
-        <div style="font-size:11px;color:var(--text2);">${t.country || ''}</div>
+
+  if (_formSport === "futbol") {
+    // Football: use API search
+    const data = await api(`/api/team/search/${encodeURIComponent(query)}`);
+    if (!data || !data.length) {
+      el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">No se encontraron equipos</div>';
+      return;
+    }
+    el.innerHTML = data.map(t => `
+      <div onclick="selectTeam('${t.name.replace(/'/g, "\\'")}','${t.logo}')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background 0.15s;" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background='transparent'">
+        <img src="${t.logo}" alt="" style="width:28px;height:28px;border-radius:4px;" onerror="this.style.display='none'">
+        <div>
+          <div style="font-weight:600;font-size:14px;">${t.name}</div>
+          <div style="font-size:11px;color:var(--text2);">${t.country || ''}</div>
+        </div>
       </div>
-    </div>
-  `).join('');
+    `).join('');
+  } else {
+    // US sports: local filter
+    const teams = (US_TEAMS[_formSport] || []).filter(t => t.toLowerCase().includes(query.toLowerCase()));
+    if (!teams.length) {
+      el.innerHTML = '<div style="padding:12px;color:var(--text2);text-align:center;">No se encontraron equipos</div>';
+      return;
+    }
+    const icons = {nba:"🏀",nfl:"🏈",nhl:"🏒"};
+    el.innerHTML = teams.map(t => `
+      <div onclick="selectTeam('${t.replace(/'/g, "\\'")}','')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background 0.15s;" onmouseenter="this.style.background='var(--surface)'" onmouseleave="this.style.background='transparent'">
+        <span style="font-size:22px;">${icons[_formSport]||'🏅'}</span>
+        <div style="font-weight:600;font-size:14px;">${t}</div>
+      </div>
+    `).join('');
+  }
 }
 
 async function selectTeam(name, logo) {
@@ -1892,7 +1939,14 @@ async function selectTeam(name, logo) {
   const el = document.getElementById("teamFormContent");
   el.innerHTML = '<div style="text-align:center;padding:40px;"><div class="loader"></div><div style="margin-top:12px;color:var(--text2);">Cargando forma de ' + name + '...</div></div>';
 
-  const data = await api(`/api/team/form/${encodeURIComponent(name)}`);
+  let endpoint;
+  if (_formSport === "futbol") {
+    endpoint = `/api/team/form/${encodeURIComponent(name)}`;
+  } else {
+    endpoint = `/api/team/form-us/${_formSport}/${encodeURIComponent(name)}`;
+  }
+
+  const data = await api(endpoint);
   if (!data || data.error) {
     el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--danger);">Error: ' + (data?.error || 'No data') + '</div>';
     return;
@@ -1935,6 +1989,7 @@ function renderTeamForm(data) {
     </div>
 
     <!-- Stats Grid -->
+    ${_formSport === 'futbol' ? `
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
       ${_statBox('Partidos', s.games, '#6366f1')}
       ${_statBox('Victorias', s.wins, '#22c55e')}
@@ -1945,8 +2000,6 @@ function renderTeamForm(data) {
       ${_statBox('Enc/P', s.avg_conceded, '#f97316')}
       ${_statBox('Over 2.5', s.over_25_pct + '%', '#22c55e')}
     </div>
-
-    <!-- Extra stats row -->
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
       ${_statBox('Tiros/P', s.avg_shots, '#8b5cf6')}
       ${_statBox('A puerta', s.avg_shots_on, '#06b6d4')}
@@ -1957,6 +2010,18 @@ function renderTeamForm(data) {
       ${_statBox('Win Rate', Math.round(s.wins / s.games * 100) + '%', '#22c55e')}
       ${_statBox('GolDiff/P', (s.avg_scored - s.avg_conceded).toFixed(2), s.avg_scored > s.avg_conceded ? '#22c55e' : '#ef4444')}
     </div>
+    ` : `
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
+      ${_statBox('Partidos', s.games, '#6366f1')}
+      ${_statBox('Victorias', s.wins, '#22c55e')}
+      ${_statBox('Derrotas', s.losses, '#ef4444')}
+      ${_statBox('Win Rate', s.games > 0 ? Math.round(s.wins / s.games * 100) + '%' : '-', '#8b5cf6')}
+      ${_statBox('Pts/P', s.avg_scored, '#06b6d4')}
+      ${_statBox('Pts Enc/P', s.avg_conceded, '#f97316')}
+      ${_statBox('Diff/P', (s.avg_scored - s.avg_conceded).toFixed(1), s.avg_scored > s.avg_conceded ? '#22c55e' : '#ef4444')}
+      ${_statBox('Blanqueadas', s.clean_sheets, '#22c55e')}
+    </div>
+    `}
 
     <!-- Trend Chart -->
     <div style="background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;">
@@ -1996,7 +2061,7 @@ function renderTeamForm(data) {
               <th style="text-align:left;padding:6px 8px;">Fecha</th>
               <th style="text-align:left;padding:6px 8px;">Rival</th>
               <th style="text-align:center;padding:6px 8px;">L/V</th>
-              <th style="text-align:center;padding:6px 8px;">Goles</th>
+              <th style="text-align:center;padding:6px 8px;">${_formSport === 'futbol' ? 'Goles' : 'Score'}</th>
               <th style="text-align:center;padding:6px 8px;">Res</th>
               <th style="text-align:left;padding:6px 8px;">Liga</th>
             </tr>
@@ -2043,13 +2108,14 @@ function _statBox(label, value, color) {
 
 function _splitStats(sp) {
   if (!sp || sp.games === 0) return '<div style="color:var(--text2);font-size:12px;">Sin datos</div>';
+  const isUS = _formSport !== 'futbol';
+  const scoreLabel = isUS ? 'Pts' : 'Goles';
   return `
     <div style="font-size:12px;line-height:2;">
       <div>Partidos: <b>${sp.games}</b></div>
-      <div>Record: <span style="color:#22c55e;font-weight:700;">${sp.wins}G</span> <span style="color:#eab308;font-weight:700;">${sp.draws}E</span> <span style="color:#ef4444;font-weight:700;">${sp.losses}P</span></div>
+      <div>Record: <span style="color:#22c55e;font-weight:700;">${sp.wins}G</span>${!isUS ? ` <span style="color:#eab308;font-weight:700;">${sp.draws}E</span>` : ''} <span style="color:#ef4444;font-weight:700;">${sp.losses}P</span></div>
       <div>Win Rate: <b>${sp.win_pct}%</b></div>
-      <div>PPG: <b>${sp.ppg}</b></div>
-      <div>Goles: <b style="color:#22c55e;">${sp.avg_scored}</b> / Enc: <b style="color:#ef4444;">${sp.avg_conceded}</b></div>
+      <div>${scoreLabel}: <b style="color:#22c55e;">${sp.avg_scored}</b> / Enc: <b style="color:#ef4444;">${sp.avg_conceded}</b></div>
     </div>`;
 }
 

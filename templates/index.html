@@ -293,8 +293,14 @@
   <div class="view" id="view-team-form">
     <div class="view-header"><h1>Forma de Equipo</h1></div>
     <div style="padding:0 16px 16px;">
+      <div style="display:flex;gap:8px;margin-bottom:10px;">
+        <button onclick="setFormSport('futbol')" id="formSportFutbol" class="form-sport-btn" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--accent);color:var(--bg);font-weight:700;font-size:13px;cursor:pointer;">⚽ Futbol</button>
+        <button onclick="setFormSport('nba')" id="formSportNba" class="form-sport-btn" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:13px;cursor:pointer;">🏀 NBA</button>
+        <button onclick="setFormSport('nfl')" id="formSportNfl" class="form-sport-btn" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:13px;cursor:pointer;">🏈 NFL</button>
+        <button onclick="setFormSport('nhl')" id="formSportNhl" class="form-sport-btn" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:13px;cursor:pointer;">🏒 NHL</button>
+      </div>
       <div style="position:relative;">
-        <input type="text" id="teamSearchInput" placeholder="Buscar equipo... (ej: Real Madrid, Barcelona)"
+        <input type="text" id="teamSearchInput" placeholder="Buscar equipo... (ej: Real Madrid, Lakers, Chiefs)"
           style="width:100%;padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:12px;color:var(--text);font-size:15px;outline:none;box-sizing:border-box;"
           oninput="debounceTeamSearch(this.value)" autocomplete="off">
         <div id="teamSearchResults" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--card);border:1px solid var(--border);border-radius:0 0 12px 12px;max-height:240px;overflow-y:auto;z-index:100;"></div>

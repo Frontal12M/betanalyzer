@@ -3369,7 +3369,205 @@ def nba_defensive_rankings():
 
 
 # =============================================================
-# TEAM FORM DASHBOARD — Forma, tendencias, home/away splits
+# NBA/NFL/NHL TEAM FORM — using The Odds API scores
+# =============================================================
+@app.route("/api/team/form-us/<sport>/<team_name>")
+def get_us_team_form(sport, team_name):
+    """Form dashboard for NBA/NFL/NHL teams using The Odds API"""
+    if sport not in SPORTS:
+        return jsonify({"error": f"Deporte '{sport}' no soportado"}), 400
+
+    cache_key = f"us_form_{sport}_{team_name}"
+    cached = get_cached(cache_key, 1800)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
+            params={"apiKey": ODDS_API_KEY, "daysFrom": 3}, timeout=15)
+        track_api("odds_api")
+        if resp.status_code != 200:
+            return jsonify({"error": "No se pudieron obtener scores"}), 500
+
+        games = resp.json()
+        team_lower = team_name.lower()
+        matches = []
+
+        for g in games:
+            if not g.get("completed"):
+                continue
+            home = g.get("home_team", "")
+            away = g.get("away_team", "")
+
+            # Check if this team played
+            is_home = home.lower() == team_lower
+            is_away = away.lower() == team_lower
+            if not is_home and not is_away:
+                # Fuzzy match
+                if team_lower in home.lower():
+                    is_home = True
+                elif team_lower in away.lower():
+                    is_away = True
+                else:
+                    continue
+
+            scores = g.get("scores", [])
+            if not scores or len(scores) < 2:
+                continue
+
+            home_score, away_score = None, None
+            for sc in scores:
+                if sc.get("name") == home:
+                    home_score = int(sc.get("score", 0) or 0)
+                elif sc.get("name") == away:
+                    away_score = int(sc.get("score", 0) or 0)
+
+            if home_score is None or away_score is None:
+                continue
+
+            team_scored = home_score if is_home else away_score
+            team_conceded = away_score if is_home else home_score
+            opponent = away if is_home else home
+
+            if team_scored > team_conceded:
+                result = "W"
+            elif team_scored == team_conceded:
+                result = "D"
+            else:
+                result = "L"
+
+            matches.append({
+                "date": g.get("commence_time", ""),
+                "opponent": opponent,
+                "opponent_logo": "",
+                "home_away": "H" if is_home else "A",
+                "scored": team_scored,
+                "conceded": team_conceded,
+                "result": result,
+                "league": sport.upper(),
+                "league_logo": "",
+            })
+
+        if not matches:
+            return jsonify({"error": f"No se encontraron partidos de '{team_name}'"}), 404
+
+        # Sort by date descending
+        matches.sort(key=lambda x: x["date"], reverse=True)
+        matches = matches[:10]
+
+        # Calculate stats
+        n = len(matches)
+        form_letters = [m["result"] for m in matches]
+        goals_scored = [m["scored"] for m in matches]
+        goals_conceded = [m["conceded"] for m in matches]
+        home_matches = [m for m in matches if m["home_away"] == "H"]
+        away_matches = [m for m in matches if m["home_away"] == "A"]
+
+        def safe_avg(lst):
+            return round(sum(lst) / len(lst), 2) if lst else 0
+
+        def calc_split(ml):
+            if not ml:
+                return {"games": 0, "wins": 0, "draws": 0, "losses": 0, "goals_scored": 0,
+                        "goals_conceded": 0, "avg_scored": 0, "avg_conceded": 0, "win_pct": 0, "ppg": 0}
+            w = sum(1 for m in ml if m["result"] == "W")
+            d = sum(1 for m in ml if m["result"] == "D")
+            l = sum(1 for m in ml if m["result"] == "L")
+            gs = sum(m["scored"] for m in ml)
+            gc = sum(m["conceded"] for m in ml)
+            gn = len(ml)
+            return {
+                "games": gn, "wins": w, "draws": d, "losses": l,
+                "goals_scored": gs, "goals_conceded": gc,
+                "avg_scored": round(gs / gn, 2), "avg_conceded": round(gc / gn, 2),
+                "win_pct": round(w / gn * 100), "ppg": round((w * 3 + d) / gn, 2),
+            }
+
+        wins = sum(1 for r in form_letters if r == "W")
+        draws = sum(1 for r in form_letters if r == "D")
+        losses = sum(1 for r in form_letters if r == "L")
+
+        # Trend
+        points = [3 if r == "W" else 1 if r == "D" else 0 for r in form_letters]
+        recent_5 = points[:5]
+        prev_5 = points[5:10] if len(points) >= 10 else points[len(recent_5):]
+        recent_ppg = safe_avg(recent_5)
+        prev_ppg = safe_avg(prev_5) if prev_5 else recent_ppg
+
+        if recent_ppg > prev_ppg + 0.3:
+            trend_dir, trend_icon = "subiendo", "🔥"
+        elif recent_ppg < prev_ppg - 0.3:
+            trend_dir, trend_icon = "bajando", "📉"
+        else:
+            trend_dir, trend_icon = "estable", "➡️"
+
+        # Streak
+        streak_char = form_letters[0] if form_letters else "?"
+        streak_count = 0
+        for r in form_letters:
+            if r == streak_char:
+                streak_count += 1
+            else:
+                break
+
+        # Chart data (chronological)
+        chart_data = []
+        for i, m in enumerate(reversed(matches)):
+            chart_data.append({
+                "game": i + 1,
+                "opponent": m["opponent"],
+                "result": m["result"],
+                "scored": m["scored"],
+                "conceded": m["conceded"],
+                "points": 3 if m["result"] == "W" else 1 if m["result"] == "D" else 0,
+                "home_away": m["home_away"],
+                "date": m["date"],
+            })
+
+        # Use first match team name for display
+        actual_name = team_name
+        for g in games:
+            if g.get("home_team", "").lower() == team_lower or team_lower in g.get("home_team", "").lower():
+                actual_name = g["home_team"]
+                break
+            if g.get("away_team", "").lower() == team_lower or team_lower in g.get("away_team", "").lower():
+                actual_name = g["away_team"]
+                break
+
+        result = {
+            "team": {"name": actual_name, "logo": "", "id": 0},
+            "sport": sport,
+            "form": "".join(form_letters[:5]),
+            "form_full": "".join(form_letters),
+            "matches": matches,
+            "stats": {
+                "games": n, "wins": wins, "draws": draws, "losses": losses,
+                "goals_scored": sum(goals_scored), "goals_conceded": sum(goals_conceded),
+                "avg_scored": safe_avg(goals_scored), "avg_conceded": safe_avg(goals_conceded),
+                "avg_shots": 0, "avg_shots_on": 0, "avg_corners": 0, "avg_possession": 0,
+                "over_25_pct": 0, "clean_sheets": sum(1 for c in goals_conceded if c == 0),
+                "failed_to_score": sum(1 for s in goals_scored if s == 0),
+                "ppg": round((wins * 3 + draws) / n, 2) if n > 0 else 0,
+            },
+            "splits": {"home": calc_split(home_matches), "away": calc_split(away_matches)},
+            "trend": {
+                "direction": trend_dir, "icon": trend_icon,
+                "recent_ppg": recent_ppg, "prev_ppg": prev_ppg,
+                "recent_avg_goals": safe_avg(goals_scored[:5]),
+                "prev_avg_goals": safe_avg(goals_scored[5:10]) if len(goals_scored) >= 10 else None,
+                "recent_avg_conceded": safe_avg(goals_conceded[:5]),
+                "prev_avg_conceded": safe_avg(goals_conceded[5:10]) if len(goals_conceded) >= 10 else None,
+            },
+            "chart": chart_data,
+        }
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# =============================================================
+# FOOTBALL TEAM FORM DASHBOARD — Forma, tendencias, home/away splits
 # =============================================================
 @app.route("/api/team/form/<team_name>")
 def get_team_form(team_name):
