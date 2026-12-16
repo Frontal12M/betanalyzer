@@ -1569,7 +1569,11 @@ def get_smart_picks():
         # Filter only upcoming (not started)
         upcoming = [f for f in fixtures if f.get("fixture",{}).get("status",{}).get("short") in ("NS","TBD","")]
 
-        for fix in upcoming[:8]:  # Limit to 15 to save API calls
+        # SOLO ligas top reconocidas — no ligas menores
+        top_leagues = set(FOOTBALL_LEAGUES.values())  # La Liga, Premier, Serie A, Bundesliga, Ligue 1, Liga MX, Champions, Copa del Rey, Carabao, Copa Italia, DFB Pokal
+        upcoming_sorted = [f for f in upcoming if f.get("league",{}).get("id") in top_leagues]
+
+        for fix in upcoming_sorted[:12]:  # Limit to 12 to save API calls
             home_id = fix.get("teams",{}).get("home",{}).get("id")
             away_id = fix.get("teams",{}).get("away",{}).get("id")
             home_name = fix.get("teams",{}).get("home",{}).get("name","")
