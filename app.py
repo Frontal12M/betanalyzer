@@ -1242,6 +1242,193 @@ def bot_learn():
     return jsonify({"status": "ok", "rules": len(brain["rules"]), "picks_analyzed": brain["total_picks_analyzed"]})
 
 
+@app.route("/api/bot/generate", methods=["POST"])
+def bot_generate_parlays():
+    """Bot generates smart parlays based on learned patterns and saves them"""
+    brain = load_bot_brain()
+    if not brain.get("rules"):
+        brain = run_bot_analysis()
+    if not brain:
+        return jsonify({"error": "Bot no ha aprendido aun — necesita tickets resueltos"})
+
+    adj = brain.get("adjustments", {})
+    max_legs = adj.get("max_legs", 2)
+    over_boost = adj.get("over_boost", 1.0)
+    ganador_penalty = adj.get("ganador_penalty", 1.0)
+    btts_penalty = adj.get("btts_penalty", 1.0)
+
+    # Get smart picks (Over 2.5 is the priority)
+    smart_cache = get_cached("smart_picks", CACHE_TTL_ANALYSIS)
+    if not smart_cache:
+        # Trigger smart picks generation
+        try:
+            with app.test_request_context():
+                get_smart_picks()
+            smart_cache = get_cached("smart_picks", CACHE_TTL_ANALYSIS)
+        except:
+            pass
+
+    # Also get h2h analysis picks
+    analysis_cache = get_cached("analysis_all", CACHE_TTL_ANALYSIS)
+    if not analysis_cache:
+        try:
+            with app.test_request_context():
+                get_analysis("all")
+            analysis_cache = get_cached("analysis_all", CACHE_TTL_ANALYSIS)
+        except:
+            pass
+
+    data = load_tickets()
+    now = datetime.now(timezone.utc)
+    generated = []
+
+    # ===== PARLAY 1: OVER 2.5 x2 (best performing market) =====
+    over_picks = []
+    if smart_cache and smart_cache.get("picks"):
+        goles = smart_cache["picks"].get("goles", [])
+        for p in goles:
+            if "Over" in p.get("pick", "") and p.get("model_pct", 0) >= 65:
+                over_picks.append({
+                    "pick": "Over 2.5",
+                    "match": p["match"],
+                    "home": p.get("home", p["match"].split(" vs ")[0] if " vs " in p["match"] else ""),
+                    "away": p.get("away", p["match"].split(" vs ")[1] if " vs " in p["match"] else ""),
+                    "sport": "futbol",
+                    "odds_decimal": round(1 + (100 - p["model_pct"]) / 100 * 2, 2),
+                    "confidence_score": round(p["model_pct"] * over_boost, 1),
+                    "confidence": p.get("confidence", "alta"),
+                    "start_time": p.get("time", ""),
+                    "home_logo": p.get("home_logo", ""),
+                    "away_logo": p.get("away_logo", ""),
+                    "league": p.get("league", ""),
+                })
+
+    if len(over_picks) >= 2:
+        picks_2 = over_picks[:2]
+        combined = picks_2[0]["odds_decimal"] * picks_2[1]["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + 1,
+            "strategy": "BOT OVER x2",
+            "strategy_desc": "Bot: Over 2.5 x2 patas (85% hit rate historico)",
+            "picks": picks_2,
+            "combined_odds": round(combined, 2),
+            "legs": 2,
+            "amount": 100,
+            "created_at": now.isoformat(),
+            "status": "pending",
+            "payout": 0,
+            "auto_generated": True,
+            "bot_generated": True,
+        }
+        data["tickets"].append(t)
+        generated.append(t)
+
+    # ===== PARLAY 2: OVER 2.5 x3 (if enough picks) =====
+    if len(over_picks) >= 3:
+        picks_3 = over_picks[:3]
+        combined = 1.0
+        for p in picks_3: combined *= p["odds_decimal"]
+        t = {
+            "id": len(data["tickets"]) + 1 + len(generated),
+            "strategy": "BOT OVER x3",
+            "strategy_desc": "Bot: Over 2.5 x3 patas — mayor pago",
+            "picks": picks_3,
+            "combined_odds": round(combined, 2),
+            "legs": 3,
+            "amount": 75,
+            "created_at": now.isoformat(),
+            "status": "pending",
+            "payout": 0,
+            "auto_generated": True,
+            "bot_generated": True,
+        }
+        data["tickets"].append(t)
+        generated.append(t)
+
+    # ===== PARLAY 3: SINGLE GANADOR (only ultra-safe 85%+) =====
+    if analysis_cache and analysis_cache.get("picks"):
+        safe_ganador = [p for p in analysis_cache["picks"]
+            if p.get("confidence_score", 0) * ganador_penalty >= 70
+            and p.get("odds_decimal", 0) >= 1.05
+            and p.get("confidence_score", 0) >= 85]
+        if safe_ganador:
+            pick = safe_ganador[0]
+            adjusted_conf = round(pick["confidence_score"] * ganador_penalty, 1)
+            pick_data = {
+                "pick": "Gana " + pick["pick"] if "Gana" not in pick["pick"] else pick["pick"],
+                "match": pick["match"],
+                "home": pick["home"],
+                "away": pick["away"],
+                "sport": pick.get("sport", "futbol"),
+                "odds_decimal": pick["odds_decimal"],
+                "confidence_score": adjusted_conf,
+                "confidence": "alta" if adjusted_conf >= 70 else "media",
+                "start_time": pick.get("start_time", ""),
+            }
+            t = {
+                "id": len(data["tickets"]) + 1 + len(generated),
+                "strategy": "BOT SINGLE",
+                "strategy_desc": "Bot: Single ganador ultra-seguro 85%+",
+                "picks": [pick_data],
+                "combined_odds": round(pick["odds_decimal"], 2),
+                "legs": 1,
+                "amount": 150,
+                "created_at": now.isoformat(),
+                "status": "pending",
+                "payout": 0,
+                "auto_generated": True,
+                "bot_generated": True,
+            }
+            data["tickets"].append(t)
+            generated.append(t)
+
+        # ===== PARLAY 4: 2 GANADORES seguros (80%+) =====
+        safe_2 = [p for p in analysis_cache["picks"]
+            if p.get("confidence_score", 0) >= 80
+            and p.get("odds_decimal", 0) >= 1.05][:2]
+        if len(safe_2) == 2:
+            ticket_picks = []
+            for p in safe_2:
+                ticket_picks.append({
+                    "pick": "Gana " + p["pick"] if "Gana" not in p["pick"] else p["pick"],
+                    "match": p["match"],
+                    "home": p["home"],
+                    "away": p["away"],
+                    "sport": p.get("sport", "futbol"),
+                    "odds_decimal": p["odds_decimal"],
+                    "confidence_score": round(p["confidence_score"] * ganador_penalty, 1),
+                    "confidence": "alta",
+                    "start_time": p.get("start_time", ""),
+                })
+            combined = ticket_picks[0]["odds_decimal"] * ticket_picks[1]["odds_decimal"]
+            t = {
+                "id": len(data["tickets"]) + 1 + len(generated),
+                "strategy": "BOT PARLAY 2",
+                "strategy_desc": "Bot: 2 ganadores seguros 80%+",
+                "picks": ticket_picks,
+                "combined_odds": round(combined, 2),
+                "legs": 2,
+                "amount": 100,
+                "created_at": now.isoformat(),
+                "status": "pending",
+                "payout": 0,
+                "auto_generated": True,
+                "bot_generated": True,
+            }
+            data["tickets"].append(t)
+            generated.append(t)
+
+    if generated:
+        save_tickets(data)
+
+    return jsonify({
+        "generated": len(generated),
+        "tickets": generated,
+        "brain_rules": len(brain.get("rules", [])),
+        "adjustments": adj
+    })
+
+
 # =============================================================
 # CALENDAR — Today's games by league (like FutIQ)
 # =============================================================

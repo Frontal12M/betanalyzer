@@ -1345,6 +1345,27 @@ async function botLearn() {
   loadBot();
 }
 
+async function botGenerate() {
+  var toast = document.createElement("div");
+  toast.style.cssText = "position:fixed;top:20px;right:20px;background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:16px 24px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);display:flex;align-items:center;gap:12px;";
+  toast.innerHTML = '<div class="spinner" style="width:20px;height:20px;border-width:2px;"></div><span style="color:var(--accent);font-weight:600;">Bot generando parlays...</span>';
+  document.body.appendChild(toast);
+  var data = await fetch("/api/bot/generate", {method:"POST"}).then(function(r){return r.json()}).catch(function(){return null});
+  toast.remove();
+  if (data && data.generated > 0) {
+    var ok = document.createElement("div");
+    ok.style.cssText = "position:fixed;top:20px;right:20px;background:var(--surface);border:2px solid var(--accent);border-radius:12px;padding:16px 24px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);";
+    ok.innerHTML = '<div style="color:var(--accent);font-weight:700;font-size:16px;">🤖 ' + data.generated + ' parlays generados</div><div style="color:var(--text2);font-size:12px;margin-top:4px;">' + (data.brain_rules||0) + ' reglas aplicadas · Max ' + (data.adjustments?.max_legs||2) + ' patas</div><button onclick="this.parentElement.remove();switchView(\'history\')" style="margin-top:10px;padding:10px 16px;background:var(--accent);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;width:100%;">Ver en Historial</button>';
+    document.body.appendChild(ok);
+  } else {
+    var err = document.createElement("div");
+    err.style.cssText = "position:fixed;top:20px;right:20px;background:var(--surface);border:2px solid var(--danger);border-radius:12px;padding:16px 24px;z-index:9999;box-shadow:0 8px 32px rgba(0,0,0,0.5);";
+    err.innerHTML = '<span style="color:var(--danger);font-weight:600;">No hay picks disponibles ahora — intenta mas tarde</span>';
+    document.body.appendChild(err);
+    setTimeout(function(){err.remove()}, 3000);
+  }
+}
+
 // ============ TRACKER DE RENDIMIENTO ============
 async function loadTracker() {
   var el = document.getElementById("trackerContent");
