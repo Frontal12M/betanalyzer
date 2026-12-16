@@ -1244,7 +1244,7 @@ def bot_learn():
 
 @app.route("/api/bot/generate", methods=["POST"])
 def bot_generate_parlays():
-    """Bot generates smart parlays based on learned patterns and saves them"""
+    """Bot generates smart parlays — no fixed limit, analyzes stats, validates favorites"""
     brain = load_bot_brain()
     if not brain.get("rules"):
         brain = run_bot_analysis()
@@ -1252,15 +1252,12 @@ def bot_generate_parlays():
         return jsonify({"error": "Bot no ha aprendido aun — necesita tickets resueltos"})
 
     adj = brain.get("adjustments", {})
-    max_legs = adj.get("max_legs", 2)
     over_boost = adj.get("over_boost", 1.0)
     ganador_penalty = adj.get("ganador_penalty", 1.0)
-    btts_penalty = adj.get("btts_penalty", 1.0)
 
-    # Get smart picks (Over 2.5 is the priority)
+    # Get smart picks (stats-based: goles, corners, etc.)
     smart_cache = get_cached("smart_picks", CACHE_TTL_ANALYSIS)
     if not smart_cache:
-        # Trigger smart picks generation
         try:
             with app.test_request_context():
                 get_smart_picks()
@@ -1268,7 +1265,7 @@ def bot_generate_parlays():
         except:
             pass
 
-    # Also get h2h analysis picks
+    # Get odds-based analysis picks (all sports)
     analysis_cache = get_cached("analysis_all", CACHE_TTL_ANALYSIS)
     if not analysis_cache:
         try:
@@ -1281,8 +1278,9 @@ def bot_generate_parlays():
     data = load_tickets()
     now = datetime.now(timezone.utc)
     generated = []
+    next_id = len(data["tickets"]) + 1
 
-    # ===== PARLAY 1: OVER 2.5 x2 (best performing market) =====
+    # ===== COLLECT ALL VALID OVER 2.5 PICKS (best market: 85% hit rate) =====
     over_picks = []
     if smart_cache and smart_cache.get("picks"):
         goles = smart_cache["picks"].get("goles", [])
@@ -1298,19 +1296,22 @@ def bot_generate_parlays():
                     "confidence_score": round(p["model_pct"] * over_boost, 1),
                     "confidence": p.get("confidence", "alta"),
                     "start_time": p.get("time", ""),
-                    "home_logo": p.get("home_logo", ""),
-                    "away_logo": p.get("away_logo", ""),
                     "league": p.get("league", ""),
+                    "expected_goals": p.get("expected", 0),
+                    "analysis": f"Promedio goles esperados: {p.get('expected',0)} — modelo {p.get('model_pct',0)}%"
                 })
 
-    if len(over_picks) >= 2:
-        picks_2 = over_picks[:2]
-        combined = picks_2[0]["odds_decimal"] * picks_2[1]["odds_decimal"]
+    # Generate Over 2.5 parlays in pairs (best performing combo)
+    for i in range(0, len(over_picks) - 1, 2):
+        pair = over_picks[i:i+2]
+        if len(pair) < 2:
+            break
+        combined = pair[0]["odds_decimal"] * pair[1]["odds_decimal"]
         t = {
-            "id": len(data["tickets"]) + 1,
+            "id": next_id,
             "strategy": "BOT OVER x2",
-            "strategy_desc": "Bot: Over 2.5 x2 patas (85% hit rate historico)",
-            "picks": picks_2,
+            "strategy_desc": "Bot: Over 2.5 x2 — 85% hit rate historico",
+            "picks": pair,
             "combined_odds": round(combined, 2),
             "legs": 2,
             "amount": 100,
@@ -1322,16 +1323,17 @@ def bot_generate_parlays():
         }
         data["tickets"].append(t)
         generated.append(t)
+        next_id += 1
 
-    # ===== PARLAY 2: OVER 2.5 x3 (if enough picks) =====
+    # If 3+ over picks, also make one triple
     if len(over_picks) >= 3:
         picks_3 = over_picks[:3]
         combined = 1.0
         for p in picks_3: combined *= p["odds_decimal"]
         t = {
-            "id": len(data["tickets"]) + 1 + len(generated),
+            "id": next_id,
             "strategy": "BOT OVER x3",
-            "strategy_desc": "Bot: Over 2.5 x3 patas — mayor pago",
+            "strategy_desc": "Bot: Over 2.5 x3 — mayor pago, stats respaldados",
             "picks": picks_3,
             "combined_odds": round(combined, 2),
             "legs": 3,
@@ -1344,33 +1346,90 @@ def bot_generate_parlays():
         }
         data["tickets"].append(t)
         generated.append(t)
+        next_id += 1
 
-    # ===== PARLAY 3: SINGLE GANADOR (only ultra-safe 85%+) =====
+    # ===== COLLECT VALIDATED FAVORITES (stats-backed, not just odds) =====
     if analysis_cache and analysis_cache.get("picks"):
-        safe_ganador = [p for p in analysis_cache["picks"]
-            if p.get("confidence_score", 0) * ganador_penalty >= 70
-            and p.get("odds_decimal", 0) >= 1.05
-            and p.get("confidence_score", 0) >= 85]
-        if safe_ganador:
-            pick = safe_ganador[0]
-            adjusted_conf = round(pick["confidence_score"] * ganador_penalty, 1)
-            pick_data = {
-                "pick": "Gana " + pick["pick"] if "Gana" not in pick["pick"] else pick["pick"],
-                "match": pick["match"],
-                "home": pick["home"],
-                "away": pick["away"],
-                "sport": pick.get("sport", "futbol"),
-                "odds_decimal": pick["odds_decimal"],
-                "confidence_score": adjusted_conf,
-                "confidence": "alta" if adjusted_conf >= 70 else "media",
-                "start_time": pick.get("start_time", ""),
-            }
+        # Only favorites with REAL edge: prob >= 85% AND stats validation
+        validated_favorites = []
+        headers_fb = {"x-apisports-key": FOOTBALL_API_KEY}
+        for p in analysis_cache["picks"]:
+            prob = p.get("confidence_score", 0)
+            odds = p.get("odds_decimal", 0)
+            if prob < 82 or odds < 1.05:
+                continue
+
+            # Validate with stats if football
+            sport = p.get("sport", "")
+            football_sports = ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal"]
+            stats_valid = False
+            analysis_note = ""
+
+            if sport in football_sports:
+                # Check if team has real stats advantage
+                try:
+                    home_id_data = _search_team(p.get("home", ""))
+                    away_id_data = _search_team(p.get("away", ""))
+                    if home_id_data and away_id_data:
+                        hfix = _get_team_fixtures(home_id_data, 5)
+                        afix = _get_team_fixtures(away_id_data, 5)
+                        if hfix and afix:
+                            # Calculate real goals/game
+                            h_goals = []
+                            a_goals = []
+                            for f in hfix:
+                                g = f.get("goals", {})
+                                t_data = f.get("teams", {})
+                                is_home = t_data.get("home", {}).get("id") == home_id_data
+                                scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
+                                h_goals.append(scored)
+                            for f in afix:
+                                g = f.get("goals", {})
+                                t_data = f.get("teams", {})
+                                is_home = t_data.get("home", {}).get("id") == away_id_data
+                                scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
+                                a_goals.append(scored)
+
+                            h_avg = sum(h_goals) / len(h_goals) if h_goals else 0
+                            a_avg = sum(a_goals) / len(a_goals) if a_goals else 0
+
+                            # Favorite is valid if they score significantly more
+                            if p["pick"] == p["home"]:
+                                stats_valid = h_avg > a_avg * 1.3  # Home scores 30%+ more
+                                analysis_note = f"{p['home']} promedia {h_avg:.1f} goles vs {p['away']} {a_avg:.1f}"
+                            else:
+                                stats_valid = a_avg > h_avg * 1.3
+                                analysis_note = f"{p['away']} promedia {a_avg:.1f} goles vs {p['home']} {h_avg:.1f}"
+                except:
+                    pass
+            else:
+                # For non-football, trust odds probability if very high (88%+)
+                stats_valid = prob >= 88
+                analysis_note = f"Probabilidad implicita: {prob}%"
+
+            if stats_valid:
+                validated_favorites.append({
+                    "pick": "Gana " + p["pick"] if "Gana" not in p["pick"] else p["pick"],
+                    "match": p["match"],
+                    "home": p["home"],
+                    "away": p["away"],
+                    "sport": sport,
+                    "odds_decimal": odds,
+                    "confidence_score": round(prob * ganador_penalty, 1),
+                    "confidence": "alta",
+                    "start_time": p.get("start_time", ""),
+                    "probability": prob,
+                    "analysis": analysis_note,
+                })
+
+        # Generate SINGLE tickets for each validated favorite
+        for fav in validated_favorites:
             t = {
-                "id": len(data["tickets"]) + 1 + len(generated),
+                "id": next_id,
                 "strategy": "BOT SINGLE",
-                "strategy_desc": "Bot: Single ganador ultra-seguro 85%+",
-                "picks": [pick_data],
-                "combined_odds": round(pick["odds_decimal"], 2),
+                "strategy_desc": f"Bot: {fav['analysis']}",
+                "picks": [fav],
+                "combined_odds": round(fav["odds_decimal"], 2),
                 "legs": 1,
                 "amount": 150,
                 "created_at": now.isoformat(),
@@ -1381,31 +1440,17 @@ def bot_generate_parlays():
             }
             data["tickets"].append(t)
             generated.append(t)
+            next_id += 1
 
-        # ===== PARLAY 4: 2 GANADORES seguros (80%+) =====
-        safe_2 = [p for p in analysis_cache["picks"]
-            if p.get("confidence_score", 0) >= 80
-            and p.get("odds_decimal", 0) >= 1.05][:2]
-        if len(safe_2) == 2:
-            ticket_picks = []
-            for p in safe_2:
-                ticket_picks.append({
-                    "pick": "Gana " + p["pick"] if "Gana" not in p["pick"] else p["pick"],
-                    "match": p["match"],
-                    "home": p["home"],
-                    "away": p["away"],
-                    "sport": p.get("sport", "futbol"),
-                    "odds_decimal": p["odds_decimal"],
-                    "confidence_score": round(p["confidence_score"] * ganador_penalty, 1),
-                    "confidence": "alta",
-                    "start_time": p.get("start_time", ""),
-                })
-            combined = ticket_picks[0]["odds_decimal"] * ticket_picks[1]["odds_decimal"]
+        # If 2+ validated favorites, make one parlay of 2
+        if len(validated_favorites) >= 2:
+            pair = validated_favorites[:2]
+            combined = pair[0]["odds_decimal"] * pair[1]["odds_decimal"]
             t = {
-                "id": len(data["tickets"]) + 1 + len(generated),
+                "id": next_id,
                 "strategy": "BOT PARLAY 2",
-                "strategy_desc": "Bot: 2 ganadores seguros 80%+",
-                "picks": ticket_picks,
+                "strategy_desc": "Bot: 2 favoritos validados con stats",
+                "picks": pair,
                 "combined_odds": round(combined, 2),
                 "legs": 2,
                 "amount": 100,
@@ -1417,6 +1462,7 @@ def bot_generate_parlays():
             }
             data["tickets"].append(t)
             generated.append(t)
+            next_id += 1
 
     if generated:
         save_tickets(data)
@@ -1425,7 +1471,9 @@ def bot_generate_parlays():
         "generated": len(generated),
         "tickets": generated,
         "brain_rules": len(brain.get("rules", [])),
-        "adjustments": adj
+        "adjustments": adj,
+        "validated_favorites": len([t for t in generated if "SINGLE" in t.get("strategy","")]),
+        "over_parlays": len([t for t in generated if "OVER" in t.get("strategy","")]),
     })
 
 
