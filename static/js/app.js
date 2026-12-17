@@ -2333,16 +2333,58 @@ function renderPropTickets(data) {
       </div>`;
     }
 
-    // Copy button
+    // Save + Copy buttons
+    const ticketJson = JSON.stringify(ticket.picks.map(p => ({
+      pick: `${p.player} Over ${p.line !== null ? p.line : ''} ${p.market}`,
+      match: p.match, odds_decimal: p.odds > 0 ? (p.odds/100)+1 : (100/Math.abs(p.odds))+1,
+      start_time: p.time, sport: _propsSport, confidence: '${ticket.name}',
+    }))).replace(/'/g, "\\'");
     const copyText = ticket.picks.map(p => {
       const od = p.odds > 0 ? `+${p.odds}` : `${p.odds}`;
       return `${p.player} Over ${p.line !== null ? p.line : ''} ${p.market} (${od}) - ${p.match}`;
     }).join('\\n');
     html += `
-      <button onclick="navigator.clipboard.writeText(\`🎫 TICKET ${ticket.name} (x${ticket.combined_odds})\\n${copyText.replace(/`/g, '\\`')}\`).then(()=>this.textContent='✅ Copiado!')" style="width:100%;padding:10px;margin-top:4px;background:${color}22;border:1px solid ${color}44;border-radius:8px;color:${color};font-weight:700;font-size:13px;cursor:pointer;">📋 Copiar Ticket</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+        <button onclick="savePropTicket('${ticket.name}', ${ticket.combined_odds}, ${ticket.suggested_bet}, '${ticketJson.replace(/'/g, "\\'")}', this)" style="padding:10px;background:var(--accent);border:none;border-radius:8px;color:var(--bg);font-weight:700;font-size:13px;cursor:pointer;">🎫 Guardar Ticket</button>
+        <button onclick="navigator.clipboard.writeText(\`🎫 TICKET ${ticket.name} (x${ticket.combined_odds})\\n${copyText.replace(/`/g, '\\`')}\`).then(()=>this.textContent='✅ Copiado!')" style="padding:10px;background:${color}22;border:1px solid ${color}44;border-radius:8px;color:${color};font-weight:700;font-size:13px;cursor:pointer;">📋 Copiar</button>
+      </div>
     </div>`;
   }
 
   html += '</div>';
   el.innerHTML = html;
+}
+
+async function savePropTicket(tierName, combinedOdds, amount, picksJson, btn) {
+  btn.disabled = true;
+  btn.textContent = '⏳ Guardando...';
+  try {
+    const picks = JSON.parse(picksJson);
+    const ticketData = {
+      type: "parlay",
+      name: "Props " + tierName + " - " + _propsSport.toUpperCase(),
+      picks: picks.map(p => ({
+        pick: p.pick, match: p.match, odds_decimal: p.odds_decimal,
+        start_time: p.start_time, sport: p.sport || _propsSport,
+        confidence: p.confidence || tierName,
+      })),
+      combined_odds: combinedOdds, amount: amount, source: "props_ia",
+    };
+    const resp = await fetch(API_BASE + "/api/tickets/save", {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(ticketData),
+    });
+    const data = await resp.json();
+    if (data.ok || data.id) {
+      btn.textContent = '✅ Guardado!';
+      btn.style.background = '#22c55e';
+    } else {
+      btn.textContent = '❌ Error';
+      setTimeout(function(){ btn.textContent = '🎫 Guardar Ticket'; btn.disabled = false; }, 2000);
+    }
+  } catch(e) {
+    console.error('Save prop ticket error:', e);
+    btn.textContent = '❌ Error';
+    setTimeout(function(){ btn.textContent = '🎫 Guardar Ticket'; btn.disabled = false; }, 2000);
+  }
 }
