@@ -2259,3 +2259,90 @@ async function loadEventProps(sport, eventId, sportKey) {
   html += '</div>';
   el.innerHTML = html;
 }
+
+// =============================================================
+// AUTO-GENERATE PROP TICKETS
+// =============================================================
+async function autoGeneratePropTickets() {
+  const el = document.getElementById("propsContent");
+  const btn = document.getElementById("propsAutoBtn");
+  btn.disabled = true;
+  btn.textContent = "⏳ Analizando props...";
+  el.innerHTML = '<div style="text-align:center;padding:40px;"><div class="loader"></div><div style="margin-top:12px;color:var(--text2);">Analizando ' + _propsSport.toUpperCase() + ' props de todos los partidos...<br><span style="font-size:11px;">Esto puede tardar 15-30 segundos</span></div></div>';
+
+  const data = await api(`/api/props/auto-ticket/${_propsSport}`);
+  btn.disabled = false;
+  btn.textContent = "🎫 Generar Tickets IA";
+
+  if (!data || data.error || !data.tickets || !data.tickets.length) {
+    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--danger);">Error: ' + (data?.error || 'No hay props disponibles') + '</div>';
+    return;
+  }
+
+  renderPropTickets(data);
+}
+
+function renderPropTickets(data) {
+  const el = document.getElementById("propsContent");
+  const tierColors = { "SEGURO": "#22c55e", "VALOR": "#eab308", "RIESGO": "#ef4444" };
+
+  let html = `<div style="padding:0 16px;">
+    <div style="background:var(--surface);border-radius:12px;padding:12px 16px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+      <div style="font-size:13px;color:var(--text2);">
+        <b>${data.total_props_analyzed}</b> props analizados · <b>${data.games_analyzed}</b> partidos
+      </div>
+      <div style="font-size:11px;color:var(--text2);">${new Date(data.generated_at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</div>
+    </div>`;
+
+  for (const ticket of data.tickets) {
+    const color = tierColors[ticket.name] || '#8b5cf6';
+    html += `
+    <div style="background:var(--card);border-radius:16px;border-left:4px solid ${color};padding:20px;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div>
+          <span style="font-size:20px;">${ticket.emoji}</span>
+          <span style="font-weight:800;font-size:16px;color:${color};margin-left:6px;">TICKET ${ticket.name}</span>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:18px;font-weight:800;color:var(--accent);">x${ticket.combined_odds}</div>
+          <div style="font-size:11px;color:var(--text2);">$${ticket.suggested_bet} → $${Math.round(ticket.suggested_bet * ticket.combined_odds)}</div>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">${ticket.description}</div>`;
+
+    for (const pick of ticket.picks) {
+      const oddsStr = pick.odds > 0 ? `+${pick.odds}` : `${pick.odds}`;
+      const oddsColor = pick.odds > 0 ? '#22c55e' : '#eab308';
+      const dt = pick.time ? new Date(pick.time).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '';
+      html += `
+      <div style="background:var(--surface);border-radius:10px;padding:12px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <div style="font-weight:700;font-size:14px;">${pick.player}</div>
+            <div style="font-size:12px;color:var(--text2);margin-top:2px;">Over ${pick.line !== null ? pick.line : ''} ${pick.market}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:800;font-size:16px;color:${oddsColor};">${oddsStr}</div>
+            <div style="font-size:10px;color:var(--text2);">${pick.book}</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--text2);">
+          <span>${pick.match}</span>
+          <span>${dt} · ${pick.books_count} casas</span>
+        </div>
+      </div>`;
+    }
+
+    // Copy button
+    const copyText = ticket.picks.map(p => {
+      const od = p.odds > 0 ? `+${p.odds}` : `${p.odds}`;
+      return `${p.player} Over ${p.line !== null ? p.line : ''} ${p.market} (${od}) - ${p.match}`;
+    }).join('\\n');
+    html += `
+      <button onclick="navigator.clipboard.writeText(\`🎫 TICKET ${ticket.name} (x${ticket.combined_odds})\\n${copyText.replace(/`/g, '\\`')}\`).then(()=>this.textContent='✅ Copiado!')" style="width:100%;padding:10px;margin-top:4px;background:${color}22;border:1px solid ${color}44;border-radius:8px;color:${color};font-weight:700;font-size:13px;cursor:pointer;">📋 Copiar Ticket</button>
+    </div>`;
+  }
+
+  html += '</div>';
+  el.innerHTML = html;
+}

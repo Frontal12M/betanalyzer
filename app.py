@@ -3565,6 +3565,258 @@ def get_event_props(sport, event_id):
 
 
 # =============================================================
+# AUTO-GENERATE PLAYER PROP TICKETS
+# =============================================================
+@app.route("/api/props/auto-ticket/<sport>")
+def auto_generate_prop_tickets(sport):
+    """Analyze all props and generate 3 tickets: safe, medium, risky"""
+    cache_key = f"prop_tickets_{sport}"
+    cached = get_cached(cache_key, CACHE_TTL_ANALYSIS)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        if sport == "futbol":
+            markets_dict = PROP_MARKETS_FUTBOL
+            odds_sports = FUTBOL_ODDS_SPORTS[:3]
+        else:
+            markets_dict = PROP_MARKETS.get(sport, {})
+            odds_sport = SPORTS.get(sport)
+            if not odds_sport:
+                return jsonify({"error": f"Deporte '{sport}' no soportado"}), 400
+            odds_sports = [odds_sport]
+
+        # Step 1: Get upcoming events
+        all_events = []
+        for sk in odds_sports:
+            resp = requests.get(f"{ODDS_API_BASE}/sports/{sk}/events",
+                params={"apiKey": ODDS_API_KEY}, timeout=10)
+            track_api("odds_api")
+            if resp.status_code == 200:
+                events = resp.json()
+                now = datetime.now(timezone.utc).isoformat()
+                for e in events:
+                    if e.get("commence_time", "") > now:
+                        e["sport_key"] = sk
+                        all_events.append(e)
+
+        all_events.sort(key=lambda x: x.get("commence_time", ""))
+        all_events = all_events[:8]  # Max 8 games to save API calls
+
+        if not all_events:
+            return jsonify({"error": "No hay eventos disponibles"}), 404
+
+        # Step 2: Get props for each event, find best value
+        all_props = []
+        for event in all_events:
+            eid = event["id"]
+            sk = event.get("sport_key", odds_sports[0])
+            market_keys = ",".join(markets_dict.keys())
+
+            resp = requests.get(f"{ODDS_API_BASE}/sports/{sk}/events/{eid}/odds",
+                params={"apiKey": ODDS_API_KEY, "regions": "us",
+                         "markets": market_keys, "oddsFormat": "american"}, timeout=15)
+            track_api("odds_api")
+
+            if resp.status_code != 200:
+                continue
+
+            data = resp.json()
+            bookmakers = data.get("bookmakers", [])
+            home = data.get("home_team", event.get("home_team", ""))
+            away = data.get("away_team", event.get("away_team", ""))
+            match_time = data.get("commence_time", event.get("commence_time", ""))
+
+            # Collect all Over props with their consensus
+            for bk in bookmakers:
+                bk_name = bk.get("title", bk.get("key", ""))
+                for mkt in bk.get("markets", []):
+                    mkt_key = mkt.get("key", "")
+                    mkt_label = markets_dict.get(mkt_key, mkt_key)
+
+                    for outcome in mkt.get("outcomes", []):
+                        if outcome.get("name") not in ("Over", "Yes"):
+                            continue
+
+                        player = outcome.get("description", "")
+                        price = outcome.get("price", 0)
+                        point = outcome.get("point")
+
+                        if not player or price == 0:
+                            continue
+
+                        # Find this prop in our collection
+                        prop_id = f"{player}_{mkt_key}_{point}"
+                        existing = None
+                        for p in all_props:
+                            if p["id"] == prop_id:
+                                existing = p
+                                break
+
+                        if existing:
+                            existing["books"].append({"book": bk_name, "odds": price})
+                            if price > existing["best_odds"]:
+                                existing["best_odds"] = price
+                                existing["best_book"] = bk_name
+                        else:
+                            all_props.append({
+                                "id": prop_id,
+                                "player": player,
+                                "market": mkt_label,
+                                "market_key": mkt_key,
+                                "line": point,
+                                "best_odds": price,
+                                "best_book": bk_name,
+                                "match": f"{home} vs {away}",
+                                "home": home,
+                                "away": away,
+                                "time": match_time,
+                                "books": [{"book": bk_name, "odds": price}],
+                            })
+
+        if not all_props:
+            return jsonify({"error": "No hay props disponibles"}), 404
+
+        # Step 3: Score each prop for ticket selection
+        for p in all_props:
+            books_count = len(p["books"])
+            odds = p["best_odds"]
+
+            # Value score: more books = more consensus, slight minus odds = good value
+            # Sweet spot: odds between -150 and +110 with 3+ books
+            if -130 <= odds <= -100:
+                odds_score = 90  # Sweet spot — slight favorite
+            elif -150 <= odds < -130:
+                odds_score = 75  # Still good
+            elif 100 <= odds <= 120:
+                odds_score = 80  # Plus money but reasonable
+            elif 120 < odds <= 150:
+                odds_score = 65  # Risky but value
+            elif odds < -150:
+                odds_score = 50  # Too juiced
+            else:
+                odds_score = 40  # Long shot
+
+            consensus_score = min(books_count * 15, 60)  # More books = better
+            p["value_score"] = odds_score + consensus_score
+            p["books_count"] = books_count
+
+            # Classify
+            if odds <= -110 and books_count >= 3:
+                p["tier"] = "seguro"
+            elif -150 <= odds <= 120 and books_count >= 2:
+                p["tier"] = "medio"
+            else:
+                p["tier"] = "riesgo"
+
+        # Step 4: Build 3 tickets
+        # Sort by value score
+        all_props.sort(key=lambda x: x["value_score"], reverse=True)
+
+        safe_picks = [p for p in all_props if p["tier"] == "seguro"][:3]
+        medium_picks = sorted([p for p in all_props if p["value_score"] >= 70],
+            key=lambda x: x["value_score"], reverse=True)
+        risky_picks = sorted([p for p in all_props if 100 <= p["best_odds"] <= 200],
+            key=lambda x: x["best_odds"], reverse=True)
+
+        # Ensure variety — no two picks from same game in safe ticket
+        def diversify(picks, max_picks=3):
+            result = []
+            seen_matches = set()
+            for p in picks:
+                if p["match"] not in seen_matches and len(result) < max_picks:
+                    result.append(p)
+                    seen_matches.add(p["match"])
+            # Fill remaining from same matches if needed
+            if len(result) < max_picks:
+                for p in picks:
+                    if p not in result and len(result) < max_picks:
+                        result.append(p)
+            return result
+
+        safe_ticket = diversify(safe_picks, 2)
+        medium_ticket = diversify(medium_picks, 3)
+        risky_ticket = diversify(risky_picks + medium_picks, 4)
+
+        def format_pick(p):
+            return {
+                "player": p["player"],
+                "market": p["market"],
+                "line": p["line"],
+                "odds": p["best_odds"],
+                "book": p["best_book"],
+                "match": p["match"],
+                "time": p["time"],
+                "books_count": p["books_count"],
+                "value_score": p["value_score"],
+            }
+
+        def calc_combined(picks):
+            combined = 1.0
+            for p in picks:
+                odds = p["best_odds"]
+                if odds > 0:
+                    dec = (odds / 100) + 1
+                else:
+                    dec = (100 / abs(odds)) + 1
+                combined *= dec
+            return round(combined, 2)
+
+        tickets = []
+
+        if safe_ticket:
+            combined = calc_combined(safe_ticket)
+            tickets.append({
+                "name": "SEGURO",
+                "emoji": "🟢",
+                "description": "Props de estrellas vs defensas debiles. Alta probabilidad.",
+                "picks": [format_pick(p) for p in safe_ticket],
+                "combined_odds": combined,
+                "potential_100": round(combined * 100, 2),
+                "suggested_bet": 50,
+            })
+
+        if medium_ticket:
+            combined = calc_combined(medium_ticket)
+            tickets.append({
+                "name": "VALOR",
+                "emoji": "🟡",
+                "description": "Balance riesgo/recompensa. Momios parejos con buen valor.",
+                "picks": [format_pick(p) for p in medium_ticket],
+                "combined_odds": combined,
+                "potential_100": round(combined * 100, 2),
+                "suggested_bet": 30,
+            })
+
+        if risky_ticket:
+            combined = calc_combined(risky_ticket)
+            tickets.append({
+                "name": "RIESGO",
+                "emoji": "🔴",
+                "description": "Cuota alta. Props con plus money para retorno grande.",
+                "picks": [format_pick(p) for p in risky_ticket],
+                "combined_odds": combined,
+                "potential_100": round(combined * 100, 2),
+                "suggested_bet": 20,
+            })
+
+        result = {
+            "sport": sport,
+            "tickets": tickets,
+            "total_props_analyzed": len(all_props),
+            "games_analyzed": len(all_events),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        set_cache(cache_key, result)
+        return jsonify(result)
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({"error": str(e)}), 500
+
+
+# =============================================================
 # NBA/NFL/NHL TEAM FORM — using The Odds API scores
 # =============================================================
 @app.route("/api/team/form-us/<sport>/<team_name>")
