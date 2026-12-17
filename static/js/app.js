@@ -2326,10 +2326,13 @@ function renderPropTickets(data) {
           ' (' + _oddsToDecimal(p.odds) + 'x) - ' + p.match).join('\n'),
     });
 
+    const parlayProb = ticket.parlay_probability || 0;
+    const probColor = parlayProb >= 30 ? '#22c55e' : parlayProb >= 15 ? '#eab308' : '#ef4444';
+
     html += `
     <div style="background:${gradient};border-radius:20px;padding:20px;margin-bottom:16px;border:1px solid ${color}33;">
       <!-- Header -->
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:22px;">${ticket.emoji}</span>
           <div>
@@ -2339,7 +2342,21 @@ function renderPropTickets(data) {
         </div>
         <div style="text-align:right;">
           <div style="font-size:24px;font-weight:900;color:${color};">${ticket.combined_odds}x</div>
-          <div style="font-size:11px;color:rgba(255,255,255,0.5);">$${ticket.suggested_bet} → $${Math.round(ticket.suggested_bet * ticket.combined_odds)}</div>
+        </div>
+      </div>
+
+      <!-- Probability bar + Kelly -->
+      <div style="background:rgba(0,0,0,0.3);border-radius:12px;padding:12px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:12px;color:rgba(255,255,255,0.7);font-weight:600;">Probabilidad del parlay</span>
+          <span style="font-size:16px;font-weight:800;color:${probColor};">${parlayProb}%</span>
+        </div>
+        <div style="background:rgba(255,255,255,0.1);border-radius:6px;height:8px;overflow:hidden;">
+          <div style="background:${probColor};height:100%;border-radius:6px;width:${Math.min(parlayProb * 2, 100)}%;transition:width 0.5s;"></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:11px;">
+          <span style="color:rgba(255,255,255,0.5);">Kelly recomienda: <b style="color:${color};">$${ticket.suggested_bet}</b></span>
+          <span style="color:rgba(255,255,255,0.5);">Ganancia: <b style="color:#22c55e;">$${Math.round(ticket.suggested_bet * ticket.combined_odds)}</b></span>
         </div>
       </div>
 
@@ -2347,27 +2364,36 @@ function renderPropTickets(data) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px;">`;
 
     for (const pick of ticket.picks) {
-      const dec = _oddsToDecimal(pick.odds);
+      const dec = pick.odds_decimal || _oddsToDecimal(pick.odds);
       const teams = pick.match.split(' vs ');
       const homeTeam = teams[0] || '';
       const awayTeam = teams[1] || '';
       const dt = pick.time ? new Date(pick.time).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '';
       const initials = pick.player.split(' ').map(w => w[0]).join('').substring(0,2);
+      const pickProb = pick.probability || 50;
+      const risk = pick.risk || {color:'#eab308',label:'MEDIO'};
 
       html += `
         <div style="background:rgba(0,0,0,0.3);border-radius:14px;padding:14px;border:1px solid rgba(255,255,255,0.08);">
           <!-- Match header -->
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <div style="font-size:10px;color:rgba(255,255,255,0.5);text-transform:uppercase;font-weight:600;">${homeTeam.split(' ').pop()} vs ${awayTeam.split(' ').pop()}</div>
-            <div style="font-size:10px;color:rgba(255,255,255,0.4);">HOY ${dt}</div>
+            <span style="font-size:9px;padding:2px 6px;border-radius:4px;background:${risk.color}22;color:${risk.color};font-weight:700;">${risk.label}</span>
           </div>
           <!-- Player -->
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
-            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#374151,#1f2937);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:rgba(255,255,255,0.7);border:2px solid rgba(255,255,255,0.1);">${initials}</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#374151,#1f2937);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:rgba(255,255,255,0.7);border:2px solid ${risk.color}44;">${initials}</div>
             <div>
               <div style="font-weight:700;font-size:14px;color:white;">${pick.player}</div>
               <div style="font-size:11px;color:rgba(255,255,255,0.5);">${pick.market}</div>
             </div>
+          </div>
+          <!-- Probability mini bar -->
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+            <div style="flex:1;background:rgba(255,255,255,0.1);border-radius:4px;height:4px;overflow:hidden;">
+              <div style="background:${risk.color};height:100%;width:${pickProb}%;border-radius:4px;"></div>
+            </div>
+            <span style="font-size:11px;font-weight:700;color:${risk.color};">${pickProb}%</span>
           </div>
           <!-- Over/Under buttons estilo Draftea -->
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">

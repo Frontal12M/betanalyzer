@@ -3738,66 +3738,139 @@ def auto_generate_prop_tickets(sport):
         medium_ticket = diversify(medium_picks, 3)
         risky_ticket = diversify(risky_picks + medium_picks, 4)
 
+        def _odds_to_prob(american_odds):
+            """Convert American odds to implied probability %"""
+            if american_odds < 0:
+                return round(abs(american_odds) / (abs(american_odds) + 100) * 100, 1)
+            else:
+                return round(100 / (american_odds + 100) * 100, 1)
+
+        def _odds_to_decimal(american_odds):
+            if american_odds > 0:
+                return round((american_odds / 100) + 1, 2)
+            return round((100 / abs(american_odds)) + 1, 2)
+
+        def _calc_real_prob(p):
+            """Estimate real probability using consensus across books + margin removal"""
+            odds = p["best_odds"]
+            books = p["books"]
+            # Implied probability from best odds
+            implied = _odds_to_prob(odds)
+            # Average implied probability across all books (removes some margin)
+            all_implied = []
+            for b in books:
+                all_implied.append(_odds_to_prob(b["odds"]))
+            avg_implied = sum(all_implied) / len(all_implied) if all_implied else implied
+            # Books have ~5-8% margin built in, so real prob is slightly lower
+            # More books agreeing = higher confidence in the line
+            margin_adj = 4.5  # Average vig removal
+            real_prob = min(max(avg_implied - margin_adj, 10), 90)
+            # Consensus bonus: if many books offer similar odds, the line is sharp
+            if len(books) >= 6:
+                real_prob += 2
+            elif len(books) >= 4:
+                real_prob += 1
+            return round(min(real_prob, 90), 1)
+
+        def _risk_level(prob):
+            if prob >= 55:
+                return {"level": "bajo", "color": "#22c55e", "label": "SEGURO"}
+            elif prob >= 45:
+                return {"level": "medio", "color": "#eab308", "label": "MEDIO"}
+            else:
+                return {"level": "alto", "color": "#ef4444", "label": "RIESGO"}
+
         def format_pick(p):
+            prob = _calc_real_prob(p)
+            risk = _risk_level(prob)
+            dec_odds = _odds_to_decimal(p["best_odds"])
             return {
                 "player": p["player"],
                 "market": p["market"],
                 "line": p["line"],
                 "odds": p["best_odds"],
+                "odds_decimal": dec_odds,
                 "book": p["best_book"],
                 "match": p["match"],
                 "time": p["time"],
                 "books_count": p["books_count"],
                 "value_score": p["value_score"],
+                "probability": prob,
+                "risk": risk,
             }
 
         def calc_combined(picks):
             combined = 1.0
             for p in picks:
-                odds = p["best_odds"]
-                if odds > 0:
-                    dec = (odds / 100) + 1
-                else:
-                    dec = (100 / abs(odds)) + 1
-                combined *= dec
+                combined *= p.get("odds_decimal", _odds_to_decimal(p.get("odds", -110)))
             return round(combined, 2)
+
+        def calc_parlay_prob(formatted_picks):
+            prob = 1.0
+            for p in formatted_picks:
+                prob *= (p["probability"] / 100)
+            return round(prob * 100, 1)
+
+        def kelly_bet(prob, decimal_odds, bankroll=343):
+            """Kelly criterion: optimal bet size"""
+            p = prob / 100
+            q = 1 - p
+            b = decimal_odds - 1
+            if b <= 0:
+                return 0
+            kelly = (p * b - q) / b
+            # Use quarter Kelly for safety
+            quarter_kelly = max(kelly * 0.25, 0)
+            return min(round(quarter_kelly * bankroll, 0), bankroll * 0.1)
 
         tickets = []
 
         if safe_ticket:
-            combined = calc_combined(safe_ticket)
+            formatted = [format_pick(p) for p in safe_ticket]
+            combined = calc_combined(formatted)
+            parlay_prob = calc_parlay_prob(formatted)
+            suggested = max(kelly_bet(parlay_prob, combined), 20)
             tickets.append({
                 "name": "SEGURO",
                 "emoji": "🟢",
                 "description": "Props de estrellas vs defensas debiles. Alta probabilidad.",
-                "picks": [format_pick(p) for p in safe_ticket],
+                "picks": formatted,
                 "combined_odds": combined,
+                "parlay_probability": parlay_prob,
                 "potential_100": round(combined * 100, 2),
-                "suggested_bet": 50,
+                "suggested_bet": suggested,
             })
 
         if medium_ticket:
-            combined = calc_combined(medium_ticket)
+            formatted = [format_pick(p) for p in medium_ticket]
+            combined = calc_combined(formatted)
+            parlay_prob = calc_parlay_prob(formatted)
+            suggested = max(kelly_bet(parlay_prob, combined), 15)
             tickets.append({
                 "name": "VALOR",
                 "emoji": "🟡",
                 "description": "Balance riesgo/recompensa. Momios parejos con buen valor.",
-                "picks": [format_pick(p) for p in medium_ticket],
+                "picks": formatted,
                 "combined_odds": combined,
+                "parlay_probability": parlay_prob,
                 "potential_100": round(combined * 100, 2),
-                "suggested_bet": 30,
+                "suggested_bet": suggested,
             })
 
         if risky_ticket:
-            combined = calc_combined(risky_ticket)
+            formatted = [format_pick(p) for p in risky_ticket]
+            combined = calc_combined(formatted)
+            parlay_prob = calc_parlay_prob(formatted)
+            suggested = max(kelly_bet(parlay_prob, combined), 10)
             tickets.append({
                 "name": "RIESGO",
                 "emoji": "🔴",
                 "description": "Cuota alta. Props con plus money para retorno grande.",
-                "picks": [format_pick(p) for p in risky_ticket],
+                "picks": formatted,
                 "combined_odds": combined,
+                "parlay_probability": parlay_prob,
                 "potential_100": round(combined * 100, 2),
-                "suggested_bet": 20,
+                "suggested_bet": suggested,
             })
 
         result = {
