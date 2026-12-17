@@ -1055,7 +1055,7 @@ def save_ticket():
             ticket["legs"] = len(picks)
     data["tickets"].append(ticket)
     save_tickets(data)
-    return jsonify({"success": True, "ticket_id": ticket["id"], "message": f"Ticket #{ticket['id']} guardado"})
+    return jsonify({"ok": True, "success": True, "id": ticket["id"], "ticket_id": ticket["id"], "message": f"Ticket #{ticket['id']} guardado"})
 
 @app.route("/api/tickets/<int:ticket_id>/result", methods=["POST"])
 def update_ticket_result(ticket_id):

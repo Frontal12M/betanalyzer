@@ -2282,71 +2282,113 @@ async function autoGeneratePropTickets() {
   renderPropTickets(data);
 }
 
+function _oddsToDecimal(american) {
+  if (american > 0) return ((american / 100) + 1).toFixed(2);
+  return ((100 / Math.abs(american)) + 1).toFixed(2);
+}
+
 function renderPropTickets(data) {
   const el = document.getElementById("propsContent");
   const tierColors = { "SEGURO": "#22c55e", "VALOR": "#eab308", "RIESGO": "#ef4444" };
+  const tierGradients = {
+    "SEGURO": "linear-gradient(135deg, #064e3b, #0f766e)",
+    "VALOR": "linear-gradient(135deg, #422006, #854d0e)",
+    "RIESGO": "linear-gradient(135deg, #450a0a, #991b1b)",
+  };
+  window._propTickets = [];
 
   let html = `<div style="padding:0 16px;">
-    <div style="background:var(--surface);border-radius:12px;padding:12px 16px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
-      <div style="font-size:13px;color:var(--text2);">
-        <b>${data.total_props_analyzed}</b> props analizados · <b>${data.games_analyzed}</b> partidos
-      </div>
-      <div style="font-size:11px;color:var(--text2);">${new Date(data.generated_at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</div>
+    <div style="background:var(--surface);border-radius:12px;padding:10px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-size:12px;color:var(--text2);"><b>${data.total_props_analyzed}</b> props · <b>${data.games_analyzed}</b> partidos</span>
+      <span style="font-size:11px;color:var(--text2);">${new Date(data.generated_at).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})}</span>
     </div>`;
 
   for (const ticket of data.tickets) {
     const color = tierColors[ticket.name] || '#8b5cf6';
+    const gradient = tierGradients[ticket.name] || 'var(--card)';
+    const ticketIdx = window._propTickets.length;
+
+    // Store for save
+    window._propTickets.push({
+      name: ticket.name,
+      combined_odds: ticket.combined_odds,
+      suggested_bet: ticket.suggested_bet,
+      picks: ticket.picks.map(p => ({
+        pick: p.player + ' Over ' + (p.line !== null ? p.line : '') + ' ' + p.market,
+        match: p.match,
+        odds_decimal: parseFloat(_oddsToDecimal(p.odds)),
+        start_time: p.time,
+        sport: _propsSport,
+        confidence: ticket.name,
+      })),
+      _copyText: '🎫 TICKET ' + ticket.name + ' (x' + ticket.combined_odds + ')\n' +
+        ticket.picks.map(p => p.player + ' Over ' + (p.line !== null ? p.line : '') + ' ' + p.market +
+          ' (' + _oddsToDecimal(p.odds) + 'x) - ' + p.match).join('\n'),
+    });
+
     html += `
-    <div style="background:var(--card);border-radius:16px;border-left:4px solid ${color};padding:20px;margin-bottom:14px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-        <div>
-          <span style="font-size:20px;">${ticket.emoji}</span>
-          <span style="font-weight:800;font-size:16px;color:${color};margin-left:6px;">TICKET ${ticket.name}</span>
+    <div style="background:${gradient};border-radius:20px;padding:20px;margin-bottom:16px;border:1px solid ${color}33;">
+      <!-- Header -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:22px;">${ticket.emoji}</span>
+          <div>
+            <div style="font-weight:800;font-size:17px;color:white;">TICKET ${ticket.name}</div>
+            <div style="font-size:11px;color:rgba(255,255,255,0.6);">${ticket.description}</div>
+          </div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:18px;font-weight:800;color:var(--accent);">x${ticket.combined_odds}</div>
-          <div style="font-size:11px;color:var(--text2);">$${ticket.suggested_bet} → $${Math.round(ticket.suggested_bet * ticket.combined_odds)}</div>
+          <div style="font-size:24px;font-weight:900;color:${color};">${ticket.combined_odds}x</div>
+          <div style="font-size:11px;color:rgba(255,255,255,0.5);">$${ticket.suggested_bet} → $${Math.round(ticket.suggested_bet * ticket.combined_odds)}</div>
         </div>
       </div>
-      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">${ticket.description}</div>`;
+
+      <!-- Picks Grid estilo Draftea -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-bottom:14px;">`;
 
     for (const pick of ticket.picks) {
-      const oddsStr = pick.odds > 0 ? `+${pick.odds}` : `${pick.odds}`;
-      const oddsColor = pick.odds > 0 ? '#22c55e' : '#eab308';
+      const dec = _oddsToDecimal(pick.odds);
+      const teams = pick.match.split(' vs ');
+      const homeTeam = teams[0] || '';
+      const awayTeam = teams[1] || '';
       const dt = pick.time ? new Date(pick.time).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '';
+      const initials = pick.player.split(' ').map(w => w[0]).join('').substring(0,2);
+
       html += `
-      <div style="background:var(--surface);border-radius:10px;padding:12px;margin-bottom:8px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <div style="font-weight:700;font-size:14px;">${pick.player}</div>
-            <div style="font-size:12px;color:var(--text2);margin-top:2px;">Over ${pick.line !== null ? pick.line : ''} ${pick.market}</div>
+        <div style="background:rgba(0,0,0,0.3);border-radius:14px;padding:14px;border:1px solid rgba(255,255,255,0.08);">
+          <!-- Match header -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div style="font-size:10px;color:rgba(255,255,255,0.5);text-transform:uppercase;font-weight:600;">${homeTeam.split(' ').pop()} vs ${awayTeam.split(' ').pop()}</div>
+            <div style="font-size:10px;color:rgba(255,255,255,0.4);">HOY ${dt}</div>
           </div>
-          <div style="text-align:right;">
-            <div style="font-weight:800;font-size:16px;color:${oddsColor};">${oddsStr}</div>
-            <div style="font-size:10px;color:var(--text2);">${pick.book}</div>
+          <!-- Player -->
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+            <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#374151,#1f2937);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:rgba(255,255,255,0.7);border:2px solid rgba(255,255,255,0.1);">${initials}</div>
+            <div>
+              <div style="font-weight:700;font-size:14px;color:white;">${pick.player}</div>
+              <div style="font-size:11px;color:rgba(255,255,255,0.5);">${pick.market}</div>
+            </div>
           </div>
-        </div>
-        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--text2);">
-          <span>${pick.match}</span>
-          <span>${dt} · ${pick.books_count} casas</span>
-        </div>
-      </div>`;
+          <!-- Over/Under buttons estilo Draftea -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <div style="background:rgba(34,197,94,0.15);border:1px solid rgba(34,197,94,0.3);border-radius:10px;padding:8px;text-align:center;">
+              <div style="font-size:11px;color:#86efac;">↑ ${pick.line !== null ? pick.line : ''}</div>
+              <div style="font-size:16px;font-weight:800;color:#22c55e;">${dec}x</div>
+            </div>
+            <div style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:10px;padding:8px;text-align:center;">
+              <div style="font-size:11px;color:rgba(255,255,255,0.4);">↓ ${pick.line !== null ? pick.line : ''}</div>
+              <div style="font-size:16px;font-weight:800;color:rgba(255,255,255,0.3);">—</div>
+            </div>
+          </div>
+          <div style="text-align:center;margin-top:6px;font-size:10px;color:rgba(255,255,255,0.3);">${pick.books_count} casas · ${pick.book}</div>
+        </div>`;
     }
 
-    // Save + Copy buttons
-    const ticketJson = JSON.stringify(ticket.picks.map(p => ({
-      pick: `${p.player} Over ${p.line !== null ? p.line : ''} ${p.market}`,
-      match: p.match, odds_decimal: p.odds > 0 ? (p.odds/100)+1 : (100/Math.abs(p.odds))+1,
-      start_time: p.time, sport: _propsSport, confidence: '${ticket.name}',
-    }))).replace(/'/g, "\\'");
-    const copyText = ticket.picks.map(p => {
-      const od = p.odds > 0 ? `+${p.odds}` : `${p.odds}`;
-      return `${p.player} Over ${p.line !== null ? p.line : ''} ${p.market} (${od}) - ${p.match}`;
-    }).join('\\n');
-    html += `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
-        <button onclick="savePropTicket('${ticket.name}', ${ticket.combined_odds}, ${ticket.suggested_bet}, '${ticketJson.replace(/'/g, "\\'")}', this)" style="padding:10px;background:var(--accent);border:none;border-radius:8px;color:var(--bg);font-weight:700;font-size:13px;cursor:pointer;">🎫 Guardar Ticket</button>
-        <button onclick="navigator.clipboard.writeText(\`🎫 TICKET ${ticket.name} (x${ticket.combined_odds})\\n${copyText.replace(/`/g, '\\`')}\`).then(()=>this.textContent='✅ Copiado!')" style="padding:10px;background:${color}22;border:1px solid ${color}44;border-radius:8px;color:${color};font-weight:700;font-size:13px;cursor:pointer;">📋 Copiar</button>
+    html += `</div>
+      <!-- Action buttons -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button onclick="savePropTicket(${ticketIdx}, this)" style="padding:12px;background:${color};border:none;border-radius:12px;color:white;font-weight:700;font-size:14px;cursor:pointer;transition:opacity 0.15s;" onmouseenter="this.style.opacity='0.85'" onmouseleave="this.style.opacity='1'">🎫 Guardar Ticket</button>
+        <button onclick="navigator.clipboard.writeText(window._propTickets[${ticketIdx}]._copyText).then(function(){event.target.textContent='✅ Copiado!'})" style="padding:12px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.2);border-radius:12px;color:white;font-weight:700;font-size:14px;cursor:pointer;">📋 Copiar</button>
       </div>
     </div>`;
   }
@@ -2355,20 +2397,18 @@ function renderPropTickets(data) {
   el.innerHTML = html;
 }
 
-async function savePropTicket(tierName, combinedOdds, amount, picksJson, btn) {
+async function savePropTicket(ticketIdx, btn) {
   btn.disabled = true;
   btn.textContent = '⏳ Guardando...';
   try {
-    const picks = JSON.parse(picksJson);
+    const t = window._propTickets[ticketIdx];
     const ticketData = {
       type: "parlay",
-      name: "Props " + tierName + " - " + _propsSport.toUpperCase(),
-      picks: picks.map(p => ({
-        pick: p.pick, match: p.match, odds_decimal: p.odds_decimal,
-        start_time: p.start_time, sport: p.sport || _propsSport,
-        confidence: p.confidence || tierName,
-      })),
-      combined_odds: combinedOdds, amount: amount, source: "props_ia",
+      name: "Props " + t.name + " - " + _propsSport.toUpperCase(),
+      picks: t.picks,
+      combined_odds: t.combined_odds,
+      amount: t.suggested_bet,
+      source: "props_ia",
     };
     const resp = await fetch(API_BASE + "/api/tickets/save", {
       method: 'POST', headers: {'Content-Type': 'application/json'},
