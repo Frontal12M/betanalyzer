@@ -3369,6 +3369,202 @@ def nba_defensive_rankings():
 
 
 # =============================================================
+# PLAYER PROPS — Goleador, Puntos, Asistencias, etc.
+# =============================================================
+PROP_MARKETS = {
+    "nba": {
+        "player_points": "Puntos",
+        "player_rebounds": "Rebotes",
+        "player_assists": "Asistencias",
+        "player_threes": "Triples",
+    },
+    "nfl": {
+        "player_pass_tds": "TDs Pase",
+        "player_rush_yds": "Yds Carrera",
+        "player_reception_yds": "Yds Recepcion",
+        "player_anytime_td": "Anota TD",
+    },
+    "nhl": {
+        "player_points": "Puntos",
+        "player_shots_on_goal": "Tiros a Gol",
+        "player_assists": "Asistencias",
+    },
+}
+PROP_MARKETS_FUTBOL = {
+    "player_goal_scorer_anytime": "Anota Gol",
+    "player_shots_on_target": "Tiros a Puerta",
+    "player_assists": "Asistencias",
+}
+FUTBOL_ODDS_SPORTS = ["soccer_epl", "soccer_spain_la_liga", "soccer_italy_serie_a",
+    "soccer_germany_bundesliga", "soccer_france_ligue_one", "soccer_usa_mls", "soccer_mexico_ligamx",
+    "soccer_uefa_champs_league", "soccer_spain_copa_del_rey"]
+
+
+@app.route("/api/props/events/<sport>")
+def get_props_events(sport):
+    """Get upcoming events that have player props available"""
+    cache_key = f"props_events_{sport}"
+    cached = get_cached(cache_key, CACHE_TTL_ODDS)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        if sport == "futbol":
+            # Get events from multiple soccer leagues
+            all_events = []
+            for sk in FUTBOL_ODDS_SPORTS[:4]:  # Limit to save API calls
+                resp = requests.get(f"{ODDS_API_BASE}/sports/{sk}/events",
+                    params={"apiKey": ODDS_API_KEY}, timeout=10)
+                track_api("odds_api")
+                if resp.status_code == 200:
+                    events = resp.json()
+                    for e in events:
+                        e["sport_key"] = sk
+                    all_events.extend(events[:5])
+            events = all_events
+        else:
+            odds_sport = SPORTS.get(sport)
+            if not odds_sport:
+                return jsonify({"error": f"Deporte '{sport}' no soportado"}), 400
+            resp = requests.get(f"{ODDS_API_BASE}/sports/{odds_sport}/events",
+                params={"apiKey": ODDS_API_KEY}, timeout=10)
+            track_api("odds_api")
+            if resp.status_code != 200:
+                return jsonify({"error": "No se pudieron obtener eventos"}), 500
+            events = resp.json()
+
+        # Filter only future events
+        now = datetime.now(timezone.utc).isoformat()
+        upcoming = [e for e in events if e.get("commence_time", "") > now]
+        upcoming.sort(key=lambda x: x.get("commence_time", ""))
+
+        result = [{
+            "id": e["id"],
+            "home": e.get("home_team", ""),
+            "away": e.get("away_team", ""),
+            "time": e.get("commence_time", ""),
+            "sport_key": e.get("sport_key", SPORTS.get(sport, "")),
+            "sport_title": e.get("sport_title", sport.upper()),
+        } for e in upcoming[:15]]
+
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/props/event/<sport>/<event_id>")
+def get_event_props(sport, event_id):
+    """Get player props for a specific event"""
+    cache_key = f"props_{sport}_{event_id}"
+    cached = get_cached(cache_key, CACHE_TTL_ODDS)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        if sport == "futbol":
+            markets_dict = PROP_MARKETS_FUTBOL
+            # Need to find which sport_key this event belongs to
+            sport_key = request.args.get("sport_key", "soccer_epl")
+        else:
+            markets_dict = PROP_MARKETS.get(sport, {})
+            sport_key = SPORTS.get(sport)
+
+        if not markets_dict or not sport_key:
+            return jsonify({"error": "Deporte no soportado para props"}), 400
+
+        market_keys = ",".join(markets_dict.keys())
+        resp = requests.get(f"{ODDS_API_BASE}/sports/{sport_key}/events/{event_id}/odds",
+            params={"apiKey": ODDS_API_KEY, "regions": "us", "markets": market_keys,
+                     "oddsFormat": "american"}, timeout=15)
+        track_api("odds_api")
+
+        if resp.status_code != 200:
+            return jsonify({"error": "No hay props disponibles"}), 404
+
+        data = resp.json()
+        bookmakers = data.get("bookmakers", [])
+
+        # Aggregate best odds per player per market
+        props_by_market = {}
+        for bk in bookmakers:
+            bk_name = bk.get("title", bk.get("key", ""))
+            for mkt in bk.get("markets", []):
+                mkt_key = mkt.get("key", "")
+                mkt_label = markets_dict.get(mkt_key, mkt_key)
+                if mkt_key not in props_by_market:
+                    props_by_market[mkt_key] = {"label": mkt_label, "players": {}}
+
+                for outcome in mkt.get("outcomes", []):
+                    player = outcome.get("description", "Unknown")
+                    name = outcome.get("name", "")  # Over/Under or Yes/No
+                    price = outcome.get("price", 0)
+                    point = outcome.get("point")
+
+                    player_key = f"{player}_{name}_{point}"
+                    if player_key not in props_by_market[mkt_key]["players"]:
+                        props_by_market[mkt_key]["players"][player_key] = {
+                            "player": player,
+                            "type": name,
+                            "line": point,
+                            "best_odds": price,
+                            "best_book": bk_name,
+                            "odds_count": 1,
+                        }
+                    else:
+                        existing = props_by_market[mkt_key]["players"][player_key]
+                        existing["odds_count"] += 1
+                        # Keep best odds (highest for Over/Yes, lowest absolute for Under)
+                        if name in ("Over", "Yes"):
+                            if price > existing["best_odds"]:
+                                existing["best_odds"] = price
+                                existing["best_book"] = bk_name
+                        else:
+                            if price > existing["best_odds"]:
+                                existing["best_odds"] = price
+                                existing["best_book"] = bk_name
+
+        # Format response
+        result_markets = []
+        for mkt_key, mkt_data in props_by_market.items():
+            players_list = sorted(mkt_data["players"].values(),
+                key=lambda x: (x["player"], x["type"]))
+            # Group by player
+            grouped = {}
+            for p in players_list:
+                if p["player"] not in grouped:
+                    grouped[p["player"]] = {"player": p["player"], "lines": []}
+                grouped[p["player"]]["lines"].append({
+                    "type": p["type"],
+                    "line": p["line"],
+                    "odds": p["best_odds"],
+                    "book": p["best_book"],
+                    "books_count": p["odds_count"],
+                })
+
+            result_markets.append({
+                "market": mkt_key,
+                "label": mkt_data["label"],
+                "players": list(grouped.values()),
+            })
+
+        result = {
+            "event": {
+                "id": event_id,
+                "home": data.get("home_team", ""),
+                "away": data.get("away_team", ""),
+                "time": data.get("commence_time", ""),
+            },
+            "markets": result_markets,
+            "bookmakers_count": len(bookmakers),
+        }
+        set_cache(cache_key, result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# =============================================================
 # NBA/NFL/NHL TEAM FORM — using The Odds API scores
 # =============================================================
 @app.route("/api/team/form-us/<sport>/<team_name>")
@@ -3383,9 +3579,9 @@ def get_us_team_form(sport, team_name):
         return jsonify(cached)
 
     try:
-        # Use more days to get enough games (NBA teams play ~3-4 games/week)
+        # daysFrom max is 3 on current plan
         resp = requests.get(f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-            params={"apiKey": ODDS_API_KEY, "daysFrom": 10}, timeout=15)
+            params={"apiKey": ODDS_API_KEY, "daysFrom": 3}, timeout=15)
         track_api("odds_api")
         if resp.status_code != 200:
             return jsonify({"error": "No se pudieron obtener scores"}), 500

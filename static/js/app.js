@@ -76,6 +76,7 @@ function switchView(view){
   else if(view==="tracker")loadTracker();
   else if(view==="bot")loadBot();
   else if(view==="team-form"){/* search ready */}
+  else if(view==="player-props")loadPropsEvents("nba");
   else if(view==="usage")loadUsage();
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
@@ -2152,4 +2153,109 @@ function renderFormChart(chartData) {
     <circle cx="${W-90}" cy="12" r="4" fill="#22c55e"/><text x="${W-82}" y="16" fill="var(--text2)" font-size="10">Anotados</text>
     <circle cx="${W-90}" cy="28" r="4" fill="#ef4444"/><text x="${W-82}" y="32" fill="var(--text2)" font-size="10">Recibidos</text>
   </svg>`;
+}
+
+// =============================================================
+// PLAYER PROPS
+// =============================================================
+let _propsSport = "nba";
+
+async function loadPropsEvents(sport) {
+  _propsSport = sport;
+  // Update buttons
+  ["Nba","Nfl","Nhl","Futbol"].forEach(s => {
+    const btn = document.getElementById("propsSport" + s);
+    if (btn) {
+      if (s.toLowerCase() === sport) {
+        btn.style.background = "var(--accent)";
+        btn.style.color = "var(--bg)";
+      } else {
+        btn.style.background = "var(--card)";
+        btn.style.color = "var(--text)";
+      }
+    }
+  });
+
+  const el = document.getElementById("propsContent");
+  el.innerHTML = '<div style="text-align:center;padding:40px;"><div class="loader"></div><div style="margin-top:12px;color:var(--text2);">Cargando partidos...</div></div>';
+
+  const data = await api(`/api/props/events/${sport}`);
+  if (!data || !data.length) {
+    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2);">No hay partidos con props disponibles</div>';
+    return;
+  }
+
+  el.innerHTML = '<div style="padding:0 16px;">' + data.map(e => {
+    const dt = e.time ? new Date(e.time).toLocaleDateString('es-MX', {weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
+    return `
+    <div onclick="loadEventProps('${sport}','${e.id}','${e.sport_key}')" style="background:var(--card);border-radius:14px;padding:16px;margin-bottom:10px;cursor:pointer;border:1px solid var(--border);transition:all 0.15s;" onmouseenter="this.style.borderColor='var(--accent)'" onmouseleave="this.style.borderColor='var(--border)'">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-weight:700;font-size:15px;">${e.home} vs ${e.away}</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:4px;">${dt}</div>
+        </div>
+        <div style="color:var(--accent);font-size:20px;">🎯</div>
+      </div>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+async function loadEventProps(sport, eventId, sportKey) {
+  const el = document.getElementById("propsContent");
+  el.innerHTML = '<div style="text-align:center;padding:40px;"><div class="loader"></div><div style="margin-top:12px;color:var(--text2);">Cargando props...</div></div>';
+
+  let url = `/api/props/event/${sport}/${eventId}`;
+  if (sport === 'futbol') url += `?sport_key=${sportKey}`;
+
+  const data = await api(url);
+  if (!data || data.error || !data.markets || !data.markets.length) {
+    el.innerHTML = `<div style="padding:16px;">
+      <button onclick="loadPropsEvents('${sport}')" style="padding:10px 16px;background:var(--card);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;margin-bottom:16px;">← Volver</button>
+      <div style="text-align:center;padding:20px;color:var(--text2);">No hay props disponibles para este partido</div>
+    </div>`;
+    return;
+  }
+
+  const ev = data.event;
+  let html = `<div style="padding:0 16px;">
+    <button onclick="loadPropsEvents('${sport}')" style="padding:10px 16px;background:var(--card);border:1px solid var(--border);border-radius:8px;color:var(--text);cursor:pointer;margin-bottom:12px;">← Volver</button>
+    <div style="background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;">
+      <div style="font-size:18px;font-weight:800;">${ev.home} vs ${ev.away}</div>
+      <div style="font-size:12px;color:var(--text2);margin-top:4px;">${ev.time ? new Date(ev.time).toLocaleDateString('es-MX',{weekday:'long',day:'2-digit',month:'long',hour:'2-digit',minute:'2-digit'}) : ''} · ${data.bookmakers_count} casas</div>
+    </div>`;
+
+  for (const mkt of data.markets) {
+    html += `<div style="background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:12px;color:var(--accent);">🎯 ${mkt.label}</div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="color:var(--text2);font-size:11px;text-transform:uppercase;">
+              <th style="text-align:left;padding:6px 8px;">Jugador</th>
+              <th style="text-align:center;padding:6px 8px;">Linea</th>
+              <th style="text-align:center;padding:6px 8px;">Momio</th>
+              <th style="text-align:left;padding:6px 8px;">Casa</th>
+            </tr>
+          </thead>
+          <tbody>`;
+
+    for (const player of mkt.players) {
+      for (const line of player.lines) {
+        const oddsColor = line.odds > 0 ? '#22c55e' : line.odds < -150 ? '#ef4444' : '#eab308';
+        const oddsStr = line.odds > 0 ? `+${line.odds}` : `${line.odds}`;
+        const typeIcon = line.type === 'Over' ? '⬆️' : line.type === 'Under' ? '⬇️' : line.type === 'Yes' ? '✅' : '❌';
+        html += `<tr style="border-top:1px solid var(--border);">
+          <td style="padding:8px;font-weight:600;">${player.player}</td>
+          <td style="text-align:center;padding:8px;">${typeIcon} ${line.type}${line.line !== null && line.line !== undefined ? ' ' + line.line : ''}</td>
+          <td style="text-align:center;padding:8px;"><span style="font-weight:700;color:${oddsColor};">${oddsStr}</span></td>
+          <td style="padding:8px;font-size:11px;color:var(--text2);">${line.book}</td>
+        </tr>`;
+      }
+    }
+
+    html += `</tbody></table></div></div>`;
+  }
+
+  html += '</div>';
+  el.innerHTML = html;
 }
