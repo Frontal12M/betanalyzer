@@ -344,7 +344,8 @@ async function loadModelStats() {
   var recentHtml = sportFilterHtml;
   if (filteredRecent.length) {
     recentHtml += '<h3 class="model-section-title">\u00DAltimos ' + Math.min(filteredRecent.length,25) + ' picks' + (modelSportFilter!=="all"?' de '+modelSportFilter.toUpperCase():'') + '</h3>' +
-    filteredRecent.forEach(function(p) {
+    '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;"><th style="text-align:left;padding:8px;">Fecha</th><th style="text-align:left;padding:8px;">Partido</th><th style="text-align:left;padding:8px;">Pick</th><th style="text-align:center;padding:8px;">Score</th><th style="text-align:center;padding:8px;">Momio</th><th style="text-align:center;padding:8px;">Conf</th><th style="text-align:center;padding:8px;">Estado</th></tr></thead><tbody>';
+    filteredRecent.slice(0,25).forEach(function(p) {
       var statusClass = p.status==="won"?"status-won":p.status==="lost"?"status-lost":"status-pending";
       var statusText = p.status==="won"?"\u2713 Ganado":p.status==="lost"?"\u2717 Perdido":"\u23F3 Pendiente";
       var dateStr2 = p.tracked_at ? new Date(p.tracked_at).toLocaleDateString("es-MX",{day:"numeric",month:"short"}) + " " + new Date(p.tracked_at).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) : "";
