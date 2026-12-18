@@ -2647,10 +2647,19 @@ def auto_generate_tickets():
 
     # Top leagues only
     top_leagues = {
+        # Top 5 ligas
         "La Liga": 140, "Premier League": 39, "Serie A": 135,
         "Bundesliga": 78, "Ligue 1": 61, "Liga MX": 262,
-        "Champions League": 2, "Copa del Rey": 143,
-        "Copa Italia": 137, "Carabao Cup": 48,
+        # Copas nacionales
+        "Copa del Rey": 143, "Copa Italia": 137, "Carabao Cup": 48,
+        "DFB Pokal": 529, "Coupe de France": 66,
+        # Europa
+        "Champions League": 2, "Europa League": 3, "Conference League": 848,
+        # Segunda division top
+        "Championship": 40, "Serie B": 136, "La Liga 2": 141,
+        "Eredivisie": 88, "Primeira Liga": 94, "Jupiler Pro": 144,
+        # Sudamerica
+        "Libertadores": 13, "Copa Sudamericana": 11,
     }
 
     # Step 1: Get all upcoming fixtures from top leagues
@@ -2803,7 +2812,7 @@ def auto_generate_tickets():
     analyzed.sort(key=lambda x: x["combined_prob"], reverse=True)
 
     # Only keep matches with Over 2.5 probability >= 55%
-    strong_picks = [m for m in analyzed if m["combined_prob"] >= 55]
+    strong_picks = [m for m in analyzed if m["combined_prob"] >= 50]
 
     generated = []
 
