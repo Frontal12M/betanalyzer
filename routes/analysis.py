@@ -539,3 +539,167 @@ def get_smart_picks():
     result["summary"]["total"] = total
     set_cache(cache_key, result)
     return jsonify(result)
+
+
+# =============================================================
+# MULTI-MARKET TICKET GENERATOR (Ticket Completo)
+# =============================================================
+@bp.route("/api/match/full-ticket/<home_name>/<away_name>")
+def generate_full_ticket(home_name, away_name):
+    """Analyze a match across ALL markets and generate a multi-market ticket:
+    Over/Under, BTTS, Corners, Shots, Cards, Handicap, Winner"""
+    from config import FOOTBALL_API_KEY, FOOTBALL_API_BASE
+
+    home_team = search_team(home_name)
+    away_team = search_team(away_name)
+    if not home_team or not away_team:
+        return jsonify({"error": "Equipos no encontrados"}), 404
+
+    home_fixtures = get_team_fixtures(home_team["id"], 10)
+    away_fixtures = get_team_fixtures(away_team["id"], 10)
+    h2h_data = get_h2h(home_team["id"], away_team["id"])
+
+    def calc_team_stats(fixtures, team_id):
+        s = {"games": 0, "goals_scored": [], "goals_conceded": [], "totals": [],
+             "over25": 0, "over15": 0, "over35": 0, "btts": 0, "clean_sheets": 0,
+             "wins": 0, "draws": 0, "losses": 0}
+        for f in fixtures:
+            g = f.get("goals", {}); t = f.get("teams", {})
+            is_home = t.get("home", {}).get("id") == team_id
+            scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
+            conceded = (g.get("away", 0) or 0) if is_home else (g.get("home", 0) or 0)
+            total = scored + conceded
+            s["games"] += 1; s["goals_scored"].append(scored); s["goals_conceded"].append(conceded); s["totals"].append(total)
+            if total > 2.5: s["over25"] += 1
+            if total > 1.5: s["over15"] += 1
+            if total > 3.5: s["over35"] += 1
+            if scored > 0 and conceded > 0: s["btts"] += 1
+            if conceded == 0: s["clean_sheets"] += 1
+            if scored > conceded: s["wins"] += 1
+            elif scored == conceded: s["draws"] += 1
+            else: s["losses"] += 1
+        return s
+
+    def get_detail_stats(fixtures, team_id, stat_name):
+        vals = []
+        for fix in fixtures[:5]:
+            fid = fix.get("fixture", {}).get("id")
+            if fid:
+                fstats = get_fixture_stats(fid)
+                for st in fstats:
+                    if st.get("team", {}).get("id") == team_id:
+                        v = extract_stat(st.get("statistics", []), stat_name)
+                        if isinstance(v, (int, float)): vals.append(v)
+        return vals
+
+    def avg(lst): return round(sum(lst) / len(lst), 1) if lst else 0
+    def pct(count, total): return round(count / total * 100) if total > 0 else 0
+
+    hs = calc_team_stats(home_fixtures, home_team["id"])
+    aws = calc_team_stats(away_fixtures, away_team["id"])
+    hn, an = hs["games"], aws["games"]
+
+    h_corners = get_detail_stats(home_fixtures, home_team["id"], "Corner Kicks")
+    a_corners = get_detail_stats(away_fixtures, away_team["id"], "Corner Kicks")
+    h_shots = get_detail_stats(home_fixtures, home_team["id"], "Shots on Goal")
+    a_shots = get_detail_stats(away_fixtures, away_team["id"], "Shots on Goal")
+    h_yellow = get_detail_stats(home_fixtures, home_team["id"], "Yellow Cards")
+    a_yellow = get_detail_stats(away_fixtures, away_team["id"], "Yellow Cards")
+
+    h2h_over25 = 0; h2h_btts = 0; h2h_total = len(h2h_data)
+    for h in h2h_data:
+        g = h.get("goals", {}); hg = g.get("home", 0) or 0; ag = g.get("away", 0) or 0
+        if hg + ag > 2.5: h2h_over25 += 1
+        if hg > 0 and ag > 0: h2h_btts += 1
+
+    picks = []
+    goals_expected = round(avg(hs["goals_scored"]) + avg(aws["goals_scored"]), 1)
+
+    # 1. OVER/UNDER
+    over25_pct = pct(hs["over25"] + aws["over25"], hn + an)
+    h2h_over_pct = pct(h2h_over25, h2h_total) if h2h_total else over25_pct
+    combined_over = round(over25_pct * 0.6 + h2h_over_pct * 0.4)
+    if combined_over >= 55:
+        picks.append({"market": "Goles", "icon": "⚽", "pick": "Over 2.5 Goles", "probability": combined_over,
+            "reasoning": f"Goles esperados: {goals_expected}. Form: {over25_pct}%. H2H: {h2h_over_pct}%.",
+            "confidence": "alta" if combined_over >= 70 else "media"})
+    elif combined_over <= 35:
+        picks.append({"market": "Goles", "icon": "⚽", "pick": "Under 2.5 Goles", "probability": 100 - combined_over,
+            "reasoning": f"Solo {combined_over}% Over en forma+H2H.", "confidence": "alta" if combined_over <= 25 else "media"})
+
+    over15_pct = pct(hs["over15"] + aws["over15"], hn + an)
+    if over15_pct >= 80:
+        picks.append({"market": "Goles", "icon": "⚽", "pick": "Over 1.5 Goles", "probability": over15_pct,
+            "reasoning": f"{over15_pct}% de partidos con Over 1.5.", "confidence": "alta"})
+
+    # 2. BTTS
+    btts_pct = pct(hs["btts"] + aws["btts"], hn + an)
+    h2h_btts_pct = pct(h2h_btts, h2h_total) if h2h_total else btts_pct
+    combined_btts = round(btts_pct * 0.6 + h2h_btts_pct * 0.4)
+    if combined_btts >= 60:
+        picks.append({"market": "BTTS", "icon": "🤝", "pick": "Ambos Anotan - Sí", "probability": combined_btts,
+            "reasoning": f"BTTS form: {btts_pct}%. H2H: {h2h_btts_pct}%.", "confidence": "alta" if combined_btts >= 75 else "media"})
+    elif combined_btts <= 30:
+        picks.append({"market": "BTTS", "icon": "🤝", "pick": "Ambos Anotan - No", "probability": 100 - combined_btts,
+            "reasoning": f"Solo {combined_btts}% BTTS.", "confidence": "alta" if combined_btts <= 20 else "media"})
+
+    # 3. CORNERS
+    h_corn_avg = avg(h_corners); a_corn_avg = avg(a_corners); total_corners = round(h_corn_avg + a_corn_avg, 1)
+    if total_corners >= 11:
+        picks.append({"market": "Corners", "icon": "🚩", "pick": "Over 9.5 Corners", "probability": min(85, round(total_corners / 13 * 100)),
+            "reasoning": f"{h_corn_avg} + {a_corn_avg} = {total_corners} esperados.", "confidence": "alta" if total_corners >= 12 else "media"})
+    elif total_corners >= 9:
+        picks.append({"market": "Corners", "icon": "🚩", "pick": "Over 8.5 Corners", "probability": min(80, round(total_corners / 11 * 100)),
+            "reasoning": f"{h_corn_avg} + {a_corn_avg} = {total_corners} esperados.", "confidence": "media"})
+
+    # 4. TIROS A PUERTA
+    h_shots_avg = avg(h_shots); a_shots_avg = avg(a_shots); total_shots = round(h_shots_avg + a_shots_avg, 1)
+    if total_shots >= 10:
+        picks.append({"market": "Tiros", "icon": "🎯", "pick": "Over 8.5 Tiros a Puerta", "probability": min(80, round(total_shots / 12 * 100)),
+            "reasoning": f"{h_shots_avg} + {a_shots_avg} = {total_shots} tiros.", "confidence": "alta" if total_shots >= 12 else "media"})
+
+    # 5. TARJETAS
+    h_yel_avg = avg(h_yellow); a_yel_avg = avg(a_yellow); total_cards = round(h_yel_avg + a_yel_avg, 1)
+    if total_cards >= 5:
+        picks.append({"market": "Tarjetas", "icon": "🟨", "pick": "Over 3.5 Tarjetas", "probability": min(85, round(total_cards / 6 * 100)),
+            "reasoning": f"{h_yel_avg} + {a_yel_avg} = {total_cards} tarjetas.", "confidence": "alta" if total_cards >= 6 else "media"})
+
+    # 6. GANADOR / HANDICAP
+    h_win_pct = pct(hs["wins"], hn); a_win_pct = pct(aws["wins"], an)
+    h_goal_diff = avg(hs["goals_scored"]) - avg(hs["goals_conceded"])
+    a_goal_diff = avg(aws["goals_scored"]) - avg(aws["goals_conceded"])
+    if h_win_pct >= 70 and h_goal_diff >= 1.0:
+        picks.append({"market": "Ganador", "icon": "🏆", "pick": f"Gana {home_team['name']}", "probability": h_win_pct,
+            "reasoning": f"Gana {h_win_pct}%. Dif goles: +{round(h_goal_diff,1)}.", "confidence": "alta" if h_win_pct >= 80 else "media"})
+        if h_goal_diff >= 1.5:
+            picks.append({"market": "Handicap", "icon": "📊", "pick": f"{home_team['name']} -1.5", "probability": min(70, round(h_win_pct * 0.7)),
+                "reasoning": f"Dif gol +{round(h_goal_diff,1)}.", "confidence": "media"})
+    elif a_win_pct >= 70 and a_goal_diff >= 1.0:
+        picks.append({"market": "Ganador", "icon": "🏆", "pick": f"Gana {away_team['name']}", "probability": a_win_pct,
+            "reasoning": f"Gana {a_win_pct}%. Dif goles: +{round(a_goal_diff,1)}.", "confidence": "alta" if a_win_pct >= 80 else "media"})
+
+    picks.sort(key=lambda x: x["probability"], reverse=True)
+
+    combined_prob = 1
+    for p in picks[:4]:
+        combined_prob *= (p["probability"] / 100)
+    combined_prob = round(combined_prob * 100, 1) if picks else 0
+    combined_odds = round(1 / (combined_prob / 100) * 0.92, 2) if combined_prob > 0 else 1
+
+    return jsonify({
+        "home": {"name": home_team["name"], "logo": home_team.get("logo")},
+        "away": {"name": away_team["name"], "logo": away_team.get("logo")},
+        "picks": picks,
+        "ticket": {
+            "picks_count": min(len(picks), 4),
+            "combined_probability": combined_prob,
+            "combined_odds": combined_odds,
+            "recommended_stake": 75 if combined_prob >= 30 else 50,
+            "potential_return": round((75 if combined_prob >= 30 else 50) * combined_odds, 2)
+        },
+        "stats_summary": {
+            "goals_expected": goals_expected, "corners_expected": total_corners,
+            "shots_expected": total_shots, "cards_expected": total_cards,
+            "btts_pct": combined_btts, "over25_pct": combined_over
+        }
+    })

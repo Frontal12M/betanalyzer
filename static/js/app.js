@@ -77,6 +77,7 @@ function switchView(view){
   else if(view==="bot")loadBot();
   else if(view==="team-form"){/* search ready */}
   else if(view==="player-props")loadPropsEvents("nba");
+  else if(view==="full-ticket"){/* search ready */}
   else if(view==="usage")loadUsage();
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
@@ -2563,3 +2564,102 @@ async function savePropTicket(ticketIdx, btn) {
     setTimeout(function(){ btn.textContent = '🎫 Guardar Ticket'; btn.disabled = false; }, 2000);
   }
 }
+
+// ============ FULL TICKET (Multi-Mercado) ============
+async function generateFullTicket(){
+  var home=document.getElementById("ftHome").value.trim();
+  var away=document.getElementById("ftAway").value.trim();
+  var el=document.getElementById("fullTicketContent");
+  if(!home||!away){el.innerHTML='<p style="color:var(--danger);text-align:center;padding:20px;">Escribe ambos equipos</p>';return;}
+  el.innerHTML='<div class="loading"><div class="spinner"></div></div><p style="text-align:center;color:var(--text2);margin-top:12px;">Analizando '+home+' vs '+away+' en todos los mercados...</p>';
+  var data=await api("/api/match/full-ticket/"+encodeURIComponent(home)+"/"+encodeURIComponent(away));
+  if(!data||data.error){el.innerHTML='<p style="color:var(--danger);text-align:center;padding:40px;">'+( data?data.error:'Error al analizar')+'</p>';return;}
+
+  var picks=data.picks||[];
+  var ticket=data.ticket||{};
+  var stats=data.stats_summary||{};
+  var hName=data.home?data.home.name:home;
+  var aName=data.away?data.away.name:away;
+  var hLogo=data.home?data.home.logo:'';
+  var aLogo=data.away?data.away.logo:'';
+
+  // Header
+  var html='<div style="margin:0 16px;border-radius:16px;overflow:hidden;border:1px solid var(--border);">';
+  html+='<div style="background:linear-gradient(135deg,#1a1a2e,#16213e);padding:20px;text-align:center;">';
+  html+='<div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:12px;">';
+  if(hLogo)html+='<img src="'+hLogo+'" style="width:48px;height:48px;" onerror="this.style.display=\'none\'">';
+  html+='<span style="font-size:20px;font-weight:800;color:var(--text);">'+hName+' vs '+aName+'</span>';
+  if(aLogo)html+='<img src="'+aLogo+'" style="width:48px;height:48px;" onerror="this.style.display=\'none\'">';
+  html+='</div>';
+
+  // Stats summary row
+  html+='<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">';
+  html+='<span style="background:rgba(255,255,255,.08);padding:4px 10px;border-radius:8px;font-size:11px;color:var(--text2);">⚽ '+stats.goals_expected+' goles</span>';
+  html+='<span style="background:rgba(255,255,255,.08);padding:4px 10px;border-radius:8px;font-size:11px;color:var(--text2);">🚩 '+stats.corners_expected+' corners</span>';
+  html+='<span style="background:rgba(255,255,255,.08);padding:4px 10px;border-radius:8px;font-size:11px;color:var(--text2);">🎯 '+stats.shots_expected+' tiros</span>';
+  html+='<span style="background:rgba(255,255,255,.08);padding:4px 10px;border-radius:8px;font-size:11px;color:var(--text2);">🟨 '+stats.cards_expected+' tarjetas</span>';
+  html+='</div></div>';
+
+  // Picks
+  if(picks.length===0){
+    html+='<div style="padding:30px;text-align:center;color:var(--text2);">No se encontraron picks con valor para este partido</div>';
+  } else {
+    picks.forEach(function(p,i){
+      var confColor=p.confidence==="alta"?"var(--accent)":"var(--warning)";
+      var probColor=p.probability>=70?"var(--accent)":p.probability>=50?"var(--warning)":"var(--danger)";
+      html+='<div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">';
+      html+='<div style="font-size:24px;width:36px;text-align:center;">'+p.icon+'</div>';
+      html+='<div style="flex:1;">';
+      html+='<div style="font-weight:700;font-size:14px;color:var(--text);">'+p.pick+'</div>';
+      html+='<div style="font-size:11px;color:var(--text2);margin-top:2px;">'+p.reasoning+'</div>';
+      html+='</div>';
+      html+='<div style="text-align:right;">';
+      html+='<div style="font-family:var(--mono);font-size:18px;font-weight:800;color:'+probColor+';">'+p.probability+'%</div>';
+      html+='<div style="font-size:10px;color:'+confColor+';font-weight:600;text-transform:uppercase;">'+p.confidence+'</div>';
+      html+='</div></div>';
+    });
+  }
+
+  // Ticket summary footer
+  html+='<div style="background:var(--surface2);padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">';
+  html+='<div>';
+  html+='<div style="font-size:11px;color:var(--text2);text-transform:uppercase;font-weight:600;">Parlay '+ticket.picks_count+' picks</div>';
+  html+='<div style="font-family:var(--mono);font-size:20px;font-weight:800;color:var(--accent);">@'+ticket.combined_odds+'</div>';
+  html+='</div>';
+  html+='<div style="text-align:center;">';
+  html+='<div style="font-size:11px;color:var(--text2);">Prob. combinada</div>';
+  html+='<div style="font-family:var(--mono);font-size:16px;font-weight:700;color:'+(ticket.combined_probability>=20?'var(--accent)':'var(--warning)')+';">'+ticket.combined_probability+'%</div>';
+  html+='</div>';
+  html+='<div style="text-align:right;">';
+  html+='<div style="font-size:11px;color:var(--text2);">$'+ticket.recommended_stake+' apostado</div>';
+  html+='<div style="font-family:var(--mono);font-size:18px;font-weight:800;color:var(--accent);">→ $'+ticket.potential_return+'</div>';
+  html+='</div></div>';
+
+  // Save button
+  html+='<div style="padding:16px 20px;">';
+  html+='<button onclick="saveFullTicket()" id="saveFullTicketBtn" style="width:100%;padding:14px;background:linear-gradient(135deg,#8b5cf6,#06b6d4);color:white;border:none;border-radius:12px;font-weight:700;font-size:15px;cursor:pointer;">💾 Guardar Ticket Completo</button>';
+  html+='</div></div>';
+
+  // Store for saving
+  window._fullTicketData={picks:picks,ticket:ticket,home:hName,away:aName};
+  el.innerHTML=html;
+}
+
+async function saveFullTicket(){
+  var d=window._fullTicketData;
+  if(!d)return;
+  var btn=document.getElementById("saveFullTicketBtn");
+  btn.textContent="⏳ Guardando...";btn.disabled=true;
+  var ticketPicks=d.picks.slice(0,4).map(function(p){
+    return{pick:p.pick,match:d.home+" vs "+d.away,home:d.home,away:d.away,sport:"futbol",odds_decimal:round2(1/(p.probability/100)*0.92),confidence_score:p.probability};
+  });
+  var resp=await fetch("/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({picks:ticketPicks,amount:d.ticket.recommended_stake,strategy:"TICKET COMPLETO"})}).then(function(r){return r.json()}).catch(function(){return null});
+  if(resp&&(resp.ok||resp.id)){
+    btn.textContent="✅ Guardado";
+    setTimeout(function(){btn.textContent="💾 Guardar Ticket Completo";btn.disabled=false;},2000);
+  } else {
+    btn.textContent="❌ Error";
+    setTimeout(function(){btn.textContent="💾 Guardar Ticket Completo";btn.disabled=false;},2000);
+  }
+}
+function round2(n){return Math.round(n*100)/100;}

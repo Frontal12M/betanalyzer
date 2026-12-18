@@ -48,6 +48,9 @@
     <a class="sidebar-link" data-view="player-props" onclick="switchView('player-props')">
       <span class="sidebar-icon">🎯</span> Player Props
     </a>
+    <a class="sidebar-link" data-view="full-ticket" onclick="switchView('full-ticket')">
+      <span class="sidebar-icon">🎫</span> Ticket Completo
+    </a>
 
     <div class="sidebar-section-label">Deportes</div>
     <a class="sidebar-link" data-view="nba" onclick="switchView('nba')">
@@ -344,6 +347,27 @@
         <div style="font-size:48px;margin-bottom:16px;">🎯</div>
         <div style="font-size:18px;font-weight:600;margin-bottom:8px;">Player Props</div>
         <div style="font-size:14px;">Selecciona deporte y genera tickets automaticos con IA</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL TICKET (Multi-mercado) -->
+  <div class="view" id="view-full-ticket">
+    <div class="view-header"><h1>🎫 Ticket Completo</h1></div>
+    <p style="color:var(--text2);padding:0 16px 12px;font-size:13px;">Analiza un partido en TODOS los mercados: goles, BTTS, corners, tiros, tarjetas, handicap</p>
+    <div style="padding:0 16px 16px;">
+      <div style="display:flex;gap:8px;">
+        <input type="text" id="ftHome" placeholder="Equipo local (ej: Bayern)" style="flex:1;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;">
+        <span style="color:var(--text2);display:flex;align-items:center;font-weight:700;">VS</span>
+        <input type="text" id="ftAway" placeholder="Equipo visita (ej: Bremen)" style="flex:1;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;">
+        <button onclick="generateFullTicket()" style="padding:12px 20px;background:linear-gradient(135deg,#8b5cf6,#06b6d4);color:white;border:none;border-radius:10px;font-weight:700;cursor:pointer;font-size:14px;white-space:nowrap;">⚡ Analizar</button>
+      </div>
+    </div>
+    <div id="fullTicketContent">
+      <div style="text-align:center;padding:40px;color:var(--text2);">
+        <div style="font-size:48px;margin-bottom:16px;">🎫</div>
+        <div style="font-size:18px;font-weight:600;margin-bottom:8px;">Ticket Multi-Mercado</div>
+        <div style="font-size:14px;">Escribe los equipos y genera un ticket completo con goles, corners, tiros, tarjetas y más</div>
       </div>
     </div>
   </div>
