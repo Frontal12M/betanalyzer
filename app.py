@@ -1663,7 +1663,28 @@ def bot_generate_parlays():
                     "analysis": f"Promedio goles esperados: {p.get('expected',0)} — modelo {p.get('model_pct',0)}%"
                 })
 
-    # Generate Over 2.5 parlays in pairs (best performing combo)
+    # Single Over 2.5 — el mejor pick solo (mayor probabilidad)
+    if over_picks:
+        best = over_picks[0]
+        t = {
+            "id": next_id,
+            "strategy": "BOT OVER SEGURO",
+            "strategy_desc": f"Bot: Over 2.5 single — {best.get('league','')} — {best['analysis']}",
+            "picks": [best],
+            "combined_odds": round(best["odds_decimal"], 2),
+            "legs": 1,
+            "amount": 75,
+            "created_at": now.isoformat(),
+            "status": "pending",
+            "payout": 0,
+            "auto_generated": True,
+            "bot_generated": True,
+        }
+        data["tickets"].append(t)
+        generated.append(t)
+        next_id += 1
+
+    # Parlay 2 Over 2.5 — los 2 mejores (max 2 patas)
     for i in range(0, len(over_picks) - 1, 2):
         pair = over_picks[i:i+2]
         if len(pair) < 2:
@@ -1687,144 +1708,12 @@ def bot_generate_parlays():
         generated.append(t)
         next_id += 1
 
-    # If 3+ over picks, also make one triple
-    if len(over_picks) >= 3:
-        picks_3 = over_picks[:3]
-        combined = 1.0
-        for p in picks_3: combined *= p["odds_decimal"]
-        t = {
-            "id": next_id,
-            "strategy": "BOT OVER x3",
-            "strategy_desc": "Bot: Over 2.5 x3 — mayor pago, stats respaldados",
-            "picks": picks_3,
-            "combined_odds": round(combined, 2),
-            "legs": 3,
-            "amount": 75,
-            "created_at": now.isoformat(),
-            "status": "pending",
-            "payout": 0,
-            "auto_generated": True,
-            "bot_generated": True,
-        }
-        data["tickets"].append(t)
-        generated.append(t)
-        next_id += 1
+    # REGLA: Max 2 patas — parlays 3+ tienen 0% hit rate en historial
+    # NO generar BOT OVER x3
 
-    # ===== COLLECT VALIDATED FAVORITES (stats-backed, not just odds) =====
-    if analysis_cache and analysis_cache.get("picks"):
-        # Only favorites with REAL edge: prob >= 85% AND stats validation
-        validated_favorites = []
-        headers_fb = {"x-apisports-key": FOOTBALL_API_KEY}
-        for p in analysis_cache["picks"]:
-            prob = p.get("confidence_score", 0)
-            odds = p.get("odds_decimal", 0)
-            if prob < 82 or odds < 1.05:
-                continue
-
-            # Validate with stats if football
-            sport = p.get("sport", "")
-            football_sports = ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal"]
-            stats_valid = False
-            analysis_note = ""
-
-            if sport in football_sports:
-                # Check if team has real stats advantage
-                try:
-                    home_id_data = _search_team(p.get("home", ""))
-                    away_id_data = _search_team(p.get("away", ""))
-                    if home_id_data and away_id_data:
-                        hfix = _get_team_fixtures(home_id_data, 5)
-                        afix = _get_team_fixtures(away_id_data, 5)
-                        if hfix and afix:
-                            # Calculate real goals/game
-                            h_goals = []
-                            a_goals = []
-                            for f in hfix:
-                                g = f.get("goals", {})
-                                t_data = f.get("teams", {})
-                                is_home = t_data.get("home", {}).get("id") == home_id_data
-                                scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
-                                h_goals.append(scored)
-                            for f in afix:
-                                g = f.get("goals", {})
-                                t_data = f.get("teams", {})
-                                is_home = t_data.get("home", {}).get("id") == away_id_data
-                                scored = (g.get("home", 0) or 0) if is_home else (g.get("away", 0) or 0)
-                                a_goals.append(scored)
-
-                            h_avg = sum(h_goals) / len(h_goals) if h_goals else 0
-                            a_avg = sum(a_goals) / len(a_goals) if a_goals else 0
-
-                            # Favorite is valid if they score significantly more
-                            if p["pick"] == p["home"]:
-                                stats_valid = h_avg > a_avg * 1.3  # Home scores 30%+ more
-                                analysis_note = f"{p['home']} promedia {h_avg:.1f} goles vs {p['away']} {a_avg:.1f}"
-                            else:
-                                stats_valid = a_avg > h_avg * 1.3
-                                analysis_note = f"{p['away']} promedia {a_avg:.1f} goles vs {p['home']} {h_avg:.1f}"
-                except:
-                    pass
-            else:
-                # For non-football, trust odds probability if very high (88%+)
-                stats_valid = prob >= 88
-                analysis_note = f"Probabilidad implicita: {prob}%"
-
-            if stats_valid:
-                validated_favorites.append({
-                    "pick": "Gana " + p["pick"] if "Gana" not in p["pick"] else p["pick"],
-                    "match": p["match"],
-                    "home": p["home"],
-                    "away": p["away"],
-                    "sport": sport,
-                    "odds_decimal": odds,
-                    "confidence_score": round(prob * ganador_penalty, 1),
-                    "confidence": "alta",
-                    "start_time": p.get("start_time", ""),
-                    "probability": prob,
-                    "analysis": analysis_note,
-                })
-
-        # Generate SINGLE tickets for each validated favorite
-        for fav in validated_favorites:
-            t = {
-                "id": next_id,
-                "strategy": "BOT SINGLE",
-                "strategy_desc": f"Bot: {fav['analysis']}",
-                "picks": [fav],
-                "combined_odds": round(fav["odds_decimal"], 2),
-                "legs": 1,
-                "amount": 150,
-                "created_at": now.isoformat(),
-                "status": "pending",
-                "payout": 0,
-                "auto_generated": True,
-                "bot_generated": True,
-            }
-            data["tickets"].append(t)
-            generated.append(t)
-            next_id += 1
-
-        # If 2+ validated favorites, make one parlay of 2
-        if len(validated_favorites) >= 2:
-            pair = validated_favorites[:2]
-            combined = pair[0]["odds_decimal"] * pair[1]["odds_decimal"]
-            t = {
-                "id": next_id,
-                "strategy": "BOT PARLAY 2",
-                "strategy_desc": "Bot: 2 favoritos validados con stats",
-                "picks": pair,
-                "combined_odds": round(combined, 2),
-                "legs": 2,
-                "amount": 100,
-                "created_at": now.isoformat(),
-                "status": "pending",
-                "payout": 0,
-                "auto_generated": True,
-                "bot_generated": True,
-            }
-            data["tickets"].append(t)
-            generated.append(t)
-            next_id += 1
+    # ===== REGLAS GANADORAS: NO generar Ganador, BTTS, MIX, ni deportes US =====
+    # Historial real: Ganador 0% parlay, BTTS 0%, NFL/NBA singles 0%
+    # SOLO Over 2.5 futbol — 92.1% hit rate
 
     if generated:
         save_tickets(data)
