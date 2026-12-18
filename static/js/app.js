@@ -2655,6 +2655,56 @@ async function generateFullTicket(){
     });
   }
 
+  // --- API PREDICTION ---
+  var pred=data.api_prediction||{};
+  if(pred.advice){
+    html+='<div style="padding:14px 20px;border-bottom:1px solid var(--border);background:rgba(77,171,247,.06);">';
+    html+='<div style="font-size:11px;color:var(--blue);font-weight:700;text-transform:uppercase;margin-bottom:4px;">🤖 Predicción API-Sports (6 algoritmos)</div>';
+    html+='<div style="font-size:14px;font-weight:600;color:var(--text);">'+pred.advice+'</div>';
+    if(pred.percent){
+      var pct=pred.percent;
+      html+='<div style="display:flex;gap:12px;margin-top:6px;font-size:12px;color:var(--text2);">';
+      if(pct.home)html+='<span>🏠 Local: <b style="color:var(--accent);">'+pct.home+'</b></span>';
+      if(pct.draw)html+='<span>🤝 Empate: <b style="color:var(--warning);">'+pct.draw+'</b></span>';
+      if(pct.away)html+='<span>✈️ Visita: <b style="color:var(--danger);">'+pct.away+'</b></span>';
+      html+='</div>';
+    }
+    if(pred.under_over)html+='<div style="font-size:12px;color:var(--text2);margin-top:4px;">Goles: <b>'+pred.under_over+'</b> | Esperados: '+pred.goals_home+' - '+pred.goals_away+'</div>';
+    html+='</div>';
+  }
+
+  // --- INJURIES ---
+  var injuries=data.injuries||[];
+  if(injuries.length>0){
+    html+='<div style="padding:14px 20px;border-bottom:1px solid var(--border);background:rgba(255,107,107,.04);">';
+    html+='<div style="font-size:11px;color:var(--danger);font-weight:700;text-transform:uppercase;margin-bottom:6px;">🏥 Lesionados / Bajas ('+injuries.length+')</div>';
+    injuries.forEach(function(inj){
+      html+='<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12px;">';
+      html+='<span style="color:var(--text);">'+inj.player+' <span style="color:var(--text3);">('+inj.team+')</span></span>';
+      html+='<span style="color:var(--danger);font-size:11px;">'+inj.reason+'</span>';
+      html+='</div>';
+    });
+    html+='</div>';
+  }
+
+  // --- LINEUPS ---
+  var lineups=data.lineups||[];
+  if(lineups.length>0){
+    html+='<div style="padding:14px 20px;border-bottom:1px solid var(--border);">';
+    html+='<div style="font-size:11px;color:var(--accent);font-weight:700;text-transform:uppercase;margin-bottom:6px;">📋 Alineaciones Confirmadas</div>';
+    html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">';
+    lineups.forEach(function(lu){
+      html+='<div>';
+      html+='<div style="font-weight:700;font-size:13px;color:var(--text);margin-bottom:4px;">'+lu.team+' <span style="color:var(--accent);font-family:var(--mono);">'+lu.formation+'</span></div>';
+      if(lu.coach)html+='<div style="font-size:11px;color:var(--text2);margin-bottom:4px;">DT: '+lu.coach+'</div>';
+      lu.starters.forEach(function(name){
+        html+='<div style="font-size:11px;color:var(--text2);padding:1px 0;">• '+name+'</div>';
+      });
+      html+='</div>';
+    });
+    html+='</div></div>';
+  }
+
   // Ticket summary footer
   html+='<div style="background:var(--surface2);padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">';
   html+='<div>';

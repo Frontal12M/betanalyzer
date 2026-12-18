@@ -549,6 +549,7 @@ def generate_full_ticket(home_name, away_name):
     """Analyze a match across ALL markets and generate a multi-market ticket:
     Over/Under, BTTS, Corners, Shots, Cards, Handicap, Winner"""
     from config import FOOTBALL_API_KEY, FOOTBALL_API_BASE
+    from services.football_api import get_predictions, get_injuries, get_lineups, get_fixture_by_teams
 
     home_team = search_team(home_name)
     away_team = search_team(away_name)
@@ -558,6 +559,16 @@ def generate_full_ticket(home_name, away_name):
     home_fixtures = get_team_fixtures(home_team["id"], 10)
     away_fixtures = get_team_fixtures(away_team["id"], 10)
     h2h_data = get_h2h(home_team["id"], away_team["id"])
+
+    # --- NEW: Get fixture ID, predictions, injuries, lineups ---
+    fixture_id = get_fixture_by_teams(home_name, away_name)
+    api_predictions = None
+    injuries_data = []
+    lineups_data = []
+    if fixture_id:
+        api_predictions = get_predictions(fixture_id)
+        injuries_data = get_injuries(fixture_id=fixture_id)
+        lineups_data = get_lineups(fixture_id)
 
     def calc_team_stats(fixtures, team_id):
         s = {"games": 0, "goals_scored": [], "goals_conceded": [], "totals": [],
@@ -686,6 +697,59 @@ def generate_full_ticket(home_name, away_name):
     combined_prob = round(combined_prob * 100, 1) if picks else 0
     combined_odds = round(1 / (combined_prob / 100) * 0.92, 2) if combined_prob > 0 else 1
 
+    # --- Process API predictions ---
+    api_pred_data = {}
+    if api_predictions:
+        pred = api_predictions.get("predictions", {})
+        api_pred_data = {
+            "advice": pred.get("advice", ""),
+            "winner": pred.get("winner", {}).get("name", ""),
+            "win_or_draw": pred.get("win_or_draw", False),
+            "under_over": pred.get("under_over", ""),
+            "goals_home": pred.get("goals", {}).get("home", ""),
+            "goals_away": pred.get("goals", {}).get("away", ""),
+            "percent": api_predictions.get("predictions", {}).get("percent", {}),
+        }
+        # Merge API prediction with our model
+        api_over = pred.get("under_over", "")
+        if api_over and "Over" in str(api_over) and combined_over < 60:
+            combined_over = min(combined_over + 10, 75)  # Boost if API agrees
+
+    # --- Process injuries ---
+    injuries_list = []
+    for inj in injuries_data[:10]:
+        player = inj.get("player", {})
+        team = inj.get("team", {})
+        injuries_list.append({
+            "player": player.get("name", ""),
+            "team": team.get("name", ""),
+            "type": player.get("type", ""),
+            "reason": player.get("reason", ""),
+        })
+
+    # --- Process lineups ---
+    lineups_info = []
+    for lineup in lineups_data[:2]:
+        team_name = lineup.get("team", {}).get("name", "")
+        formation = lineup.get("formation", "")
+        coach = lineup.get("coach", {}).get("name", "")
+        starters = [p.get("player", {}).get("name", "") for p in lineup.get("startXI", [])]
+        lineups_info.append({
+            "team": team_name,
+            "formation": formation,
+            "coach": coach,
+            "starters": starters[:11],
+        })
+
+    # Adjust picks if key players injured
+    key_injured = len([i for i in injuries_list if i.get("type") in ("Missing Fixture", "Questionable")])
+    if key_injured >= 3 and combined_over >= 60:
+        # Many injuries = less goals likely
+        for p in picks:
+            if "Over" in p["pick"] and "2.5" in p["pick"]:
+                p["probability"] = max(p["probability"] - 5, 40)
+                p["reasoning"] += f" ⚠️ {key_injured} lesionados."
+
     return jsonify({
         "home": {"name": home_team["name"], "logo": home_team.get("logo")},
         "away": {"name": away_team["name"], "logo": away_team.get("logo")},
@@ -701,5 +765,9 @@ def generate_full_ticket(home_name, away_name):
             "goals_expected": goals_expected, "corners_expected": total_corners,
             "shots_expected": total_shots, "cards_expected": total_cards,
             "btts_pct": combined_btts, "over25_pct": combined_over
-        }
+        },
+        "api_prediction": api_pred_data,
+        "injuries": injuries_list,
+        "lineups": lineups_info,
+        "fixture_id": fixture_id,
     })
