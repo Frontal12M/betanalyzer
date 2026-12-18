@@ -94,6 +94,108 @@ function updateClock(){
   if(el)el.textContent=new Date().toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit",second:"2-digit"})+" CST";
 }
 
+// ============ HOME DASHBOARD + ALERTS ============
+async function loadHomeDashboard(){
+  const el=document.getElementById("homeDashboard");
+  if(!el)return;
+  const data=await api("/api/tickets");
+  if(!data)return;
+  const tickets=data.tickets||[];
+  const won=tickets.filter(t=>t.status==="won").length;
+  const lost=tickets.filter(t=>t.status==="lost").length;
+  const pending=tickets.filter(t=>t.status==="pending").length;
+  const total=won+lost;
+  const wr=total?Math.round(won/total*100):0;
+  const totalBet=tickets.filter(t=>t.status!=="pending").reduce((s,t)=>s+(t.amount||100),0);
+  const totalPayout=tickets.filter(t=>t.status==="won").reduce((s,t)=>s+(t.payout||0),0);
+  const profit=Math.round((totalPayout-totalBet)*100)/100;
+  const roi=totalBet?Math.round((totalPayout-totalBet)/totalBet*10000)/100:0;
+  // Last 10 results for streak
+  const resolved=tickets.filter(t=>t.status==="won"||t.status==="lost").sort((a,b)=>(b.id||0)-(a.id||0)).slice(0,10);
+  const streakHtml=resolved.map(t=>'<span class="'+(t.status==="won"?"w":"l")+'"></span>').join("");
+  // Current streak
+  let streak=0,streakType="";
+  for(const t of resolved){
+    if(!streakType)streakType=t.status;
+    if(t.status===streakType)streak++;else break;
+  }
+  const streakText=streak?((streakType==="won"?"🔥":"❌")+" "+streak+(streakType==="won"?"W":"L")):"—";
+
+  el.innerHTML=
+    '<div class="dash-card"><div class="dash-value '+(wr>=50?"positive":wr>0?"negative":"neutral")+'">'+wr+'%</div><div class="dash-label">Win Rate</div></div>'+
+    '<div class="dash-card"><div class="dash-value '+(profit>=0?"positive":"negative")+'">'+(profit>=0?"+$":"-$")+Math.abs(profit)+'</div><div class="dash-label">Profit</div></div>'+
+    '<div class="dash-card"><div class="dash-value '+(roi>=0?"positive":"negative")+'">'+(roi>=0?"+":"")+roi+'%</div><div class="dash-label">ROI</div></div>'+
+    '<div class="dash-card"><div class="dash-value neutral">'+streakText+'</div><div class="dash-label">Racha</div><div class="dash-streak">'+streakHtml+'</div></div>'+
+    '<div class="dash-card"><div class="dash-value" style="color:var(--accent)">'+won+'</div><div class="dash-label">Ganados</div></div>'+
+    '<div class="dash-card"><div class="dash-value" style="color:var(--danger)">'+lost+'</div><div class="dash-label">Perdidos</div></div>';
+
+  // Check for pending tickets notification
+  if(pending>0){
+    const alertEl=document.getElementById("homeTicketAlert");
+    if(alertEl){
+      alertEl.style.display="flex";
+      alertEl.innerHTML='<div class="alert-icon">🎫</div><div class="alert-text"><div class="alert-title">'+pending+' ticket'+(pending>1?"s":"")+' pendiente'+(pending>1?"s":"")+'</div><div class="alert-desc">Esperando resultados de partidos</div></div><button class="alert-btn" onclick="switchView(\'history\')">Ver</button>';
+    }
+  }
+
+  // Also check for auto-generate opportunity
+  checkTicketOpportunity();
+}
+
+async function checkTicketOpportunity(){
+  // Quick check: if no tickets today, show "generate" alert
+  const data=await api("/api/tickets");
+  if(!data)return;
+  const today=new Date().toISOString().split("T")[0];
+  const todayTickets=(data.tickets||[]).filter(t=>(t.created_at||"").startsWith(today));
+  if(todayTickets.length===0){
+    const alertEl=document.getElementById("homeTicketAlert");
+    if(alertEl){
+      alertEl.style.display="flex";
+      alertEl.innerHTML='<div class="alert-icon">🤖</div><div class="alert-text"><div class="alert-title">No tienes tickets de hoy</div><div class="alert-desc">El modelo puede generar picks Over 2.5 automáticamente</div></div><button class="alert-btn" onclick="quickGenerateTickets()">Generar</button>';
+    }
+  }
+  // Update sidebar badge
+  updateSidebarBadge();
+}
+
+async function quickGenerateTickets(){
+  const alertEl=document.getElementById("homeTicketAlert");
+  if(alertEl)alertEl.innerHTML='<div class="alert-icon" style="animation:none;">⏳</div><div class="alert-text"><div class="alert-title">Generando tickets...</div><div class="alert-desc">Escaneando 25 ligas para Over 2.5</div></div>';
+  const resp=await fetch("/api/tickets/auto-generate",{method:"POST"}).then(r=>r.json()).catch(()=>null);
+  if(resp&&resp.generated>0){
+    if(alertEl){
+      alertEl.innerHTML='<div class="alert-icon" style="animation:none;">✅</div><div class="alert-text"><div class="alert-title">'+resp.generated+' ticket'+(resp.generated>1?"s":"")+' generado'+(resp.generated>1?"s":"")+'</div><div class="alert-desc">'+(resp.tickets||[]).map(t=>t.strategy).join(" + ")+'</div></div><button class="alert-btn" onclick="switchView(\'history\')">Ver Tickets</button>';
+    }
+    loadHomeDashboard();
+  } else {
+    if(alertEl){
+      alertEl.innerHTML='<div class="alert-icon" style="animation:none;">📭</div><div class="alert-text"><div class="alert-title">Sin picks para hoy</div><div class="alert-desc">No hay partidos con Over 2.5 de alta probabilidad</div></div>';
+    }
+  }
+}
+
+function updateSidebarBadge(){
+  // Remove old badge
+  const oldBadge=document.querySelector(".sidebar-badge");
+  if(oldBadge)oldBadge.remove();
+  // Add badge to BetIQ Bot link if there are opportunities
+  const botLink=document.querySelector('[data-view="bot"]');
+  if(botLink){
+    api("/api/tickets").then(data=>{
+      if(!data)return;
+      const today=new Date().toISOString().split("T")[0];
+      const todayTickets=(data.tickets||[]).filter(t=>(t.created_at||"").startsWith(today));
+      if(todayTickets.length===0 && botLink){
+        const badge=document.createElement("span");
+        badge.className="sidebar-badge";
+        badge.textContent="NEW";
+        botLink.appendChild(badge);
+      }
+    });
+  }
+}
+
 // ============ CALENDAR (HOME) ============
 function getDateRange(){
   const dates=[],days=["DOM","LUN","MAR","MIÉ","JUE","VIE","SÁB"];
@@ -121,6 +223,8 @@ async function loadCalendar(mode){
   const leaguesEl=document.getElementById(leaguesId);
   if(dateEl)dateEl.textContent=new Date(selectedDate+"T12:00:00").toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"});
   if(leaguesEl)leaguesEl.innerHTML='<div class="loading"><div class="spinner"></div></div>';
+  // Load dashboard on home
+  if(!isFutbol)loadHomeDashboard();
   const data=await api(`/api/calendar/${selectedDate}`);
   calendarData=data;
   if(countEl)countEl.textContent=(data?data.total_games:0)+" partidos programados";
@@ -165,8 +269,12 @@ async function loadCalendar(mode){
             '<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Empate\',\''+hName+'\',\''+aName+'\','+(odds.draw||0)+',\''+gTime+'\')" title="Empate"><span class="odds-label">X</span><span class="odds-val">'+(odds.draw||'-')+'</span></button>' +
             '<button class="odds-btn" onclick="event.stopPropagation();addToTicketBuilder(\'Gana '+aName+'\',\''+hName+'\',\''+aName+'\','+odds.away+',\''+gTime+'\')" title="Visita"><span class="odds-label">2</span><span class="odds-val">'+(odds.away||'-')+'</span></button>';
           if(odds.over) {
-            oddsHtml += '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Over 2.5\',\''+hName+'\',\''+aName+'\','+odds.over+',\''+gTime+'\')" title="Over 2.5"><span class="odds-label">O2.5</span><span class="odds-val">'+odds.over+'</span></button>' +
-            '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Under 2.5\',\''+hName+'\',\''+aName+'\','+odds.under+',\''+gTime+'\')" title="Under 2.5"><span class="odds-label">U2.5</span><span class="odds-val">'+odds.under+'</span></button>';
+            // Calculate implied Over 2.5 probability from odds
+            var overProb = odds.over > 0 ? Math.round(1/odds.over*100) : 0;
+            var overClass = overProb >= 60 ? "high" : overProb >= 45 ? "medium" : "low";
+            var overBadge = overProb > 0 ? '<span class="cal-over-badge '+overClass+'">⚽ '+overProb+'%</span>' : '';
+            oddsHtml += '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Over 2.5\',\''+hName+'\',\''+aName+'\','+odds.over+',\''+gTime+'\')" title="Over 2.5 ('+overProb+'% prob)"><span class="odds-label">O2.5</span><span class="odds-val">'+odds.over+'</span></button>' +
+            '<button class="odds-btn odds-ou" onclick="event.stopPropagation();addToTicketBuilder(\'Under 2.5\',\''+hName+'\',\''+aName+'\','+odds.under+',\''+gTime+'\')" title="Under 2.5"><span class="odds-label">U2.5</span><span class="odds-val">'+odds.under+'</span></button>' + overBadge;
           }
           oddsHtml += '</div>';
         }
