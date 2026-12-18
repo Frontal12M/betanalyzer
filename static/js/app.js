@@ -286,15 +286,29 @@ async function loadCalendar(mode){
       }).join("");
       var upcomingCount = league.games.filter(function(gg){return ["NS","TBD",""].indexOf(gg.status)>=0;}).length;
       var ticketBtn = upcomingCount >= 2 ? '<button class="cal-ticket-btn" onclick="event.stopPropagation();calLeagueTicket('+league.id+',\''+league.name.replace(/'/g,"\\'")+'\')" title="Generar ticket IA para '+league.name+'">\uD83C\uDFAB Ticket IA</button>' : '';
-      return '<div class="cal-league"><div class="cal-league-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">'+(league.flag?'<img src="'+league.flag+'" class="cal-flag" onerror="this.style.display=\'none\'">':'')+(league.logo?'<img src="'+league.logo+'" class="cal-league-logo" onerror="this.style.display=\'none\'">':'')+' <span class="cal-league-name">'+league.name+'</span><span class="cal-league-country">'+league.country+'</span><span class="cal-league-count">'+league.games.length+'</span>'+ticketBtn+'<span class="cal-chevron">\u25BC</span></div><div class="cal-games">'+games+'</div></div>';
-    }).join("");
+      var isPriority = league.priority !== false;
+      return '<div class="cal-league'+(isPriority?'':' collapsed')+'"><div class="cal-league-header" onclick="this.parentElement.classList.toggle(\'collapsed\')">'+(league.flag?'<img src="'+league.flag+'" class="cal-flag" onerror="this.style.display=\'none\'">':'')+(league.logo?'<img src="'+league.logo+'" class="cal-league-logo" onerror="this.style.display=\'none\'">':'')+' <span class="cal-league-name">'+league.name+'</span><span class="cal-league-country">'+league.country+'</span><span class="cal-league-count">'+league.games.length+'</span>'+ticketBtn+'<span class="cal-chevron">\u25BC</span></div><div class="cal-games">'+games+'</div></div>';
+    });
+
+    // Separate priority and other leagues
+    var priorityHtml = rendered.filter(function(_,i){return data.leagues[i].priority !== false;}).join("");
+    var otherLeagues = data.leagues.filter(function(l){return l.priority === false;});
+    var otherHtml = rendered.filter(function(_,i){return data.leagues[i].priority === false;}).join("");
+
+    if(otherLeagues.length > 0) {
+      leaguesEl.innerHTML = priorityHtml +
+        '<div style="padding:12px 16px;"><button onclick="document.getElementById(\'otherLeaguesSection\').style.display=document.getElementById(\'otherLeaguesSection\').style.display===\'none\'?\'block\':\'none\';this.textContent=this.textContent.indexOf(\'Ver\')>=0?\'▲ Ocultar otras ligas (\'+'+otherLeagues.length+'+\')\':\'▼ Ver otras ligas (\'+'+otherLeagues.length+'+\')\';" style="width:100%;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:8px;color:var(--text2);font-size:13px;font-weight:600;cursor:pointer;">▼ Ver otras ligas ('+otherLeagues.length+')</button></div>' +
+        '<div id="otherLeaguesSection" style="display:none;">'+otherHtml+'</div>';
+    } else {
+      leaguesEl.innerHTML = priorityHtml;
+    }
   }
 
   // First render without odds
   renderLeagues({});
 
   // Then fetch odds for priority leagues in background
-  var priorityLeagues = [140,39,135,78,61,262,2,143,48,137];
+  var priorityLeagues = [140,39,135,78,61,262,2,143,48,137,529,66,3,848];
   var oddsCache = {};
   for(var i=0;i<data.leagues.length;i++) {
     var lid = data.leagues[i].id;
@@ -2566,6 +2580,27 @@ async function savePropTicket(ticketIdx, btn) {
 }
 
 // ============ FULL TICKET (Multi-Mercado) ============
+var _ftTimer=null;
+function ftSearch(query,resultsId,inputId){
+  clearTimeout(_ftTimer);
+  var el=document.getElementById(resultsId);
+  if(!el)return;
+  if(query.length<3){el.style.display="none";return;}
+  _ftTimer=setTimeout(async function(){
+    var data=await api("/api/team/search/"+encodeURIComponent(query));
+    if(!data||!data.results||!data.results.length){el.style.display="none";return;}
+    el.style.display="block";
+    el.innerHTML=data.results.slice(0,8).map(function(t){
+      var logo=t.logo?'<img src="'+t.logo+'" style="width:24px;height:24px;border-radius:4px;" onerror="this.style.display=\'none\'">':'';
+      return '<div onclick="ftSelectTeam(\''+inputId+'\',\''+resultsId+'\',\''+t.name.replace(/'/g,"\\'")+'\')" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;color:var(--text);transition:background .15s;" onmouseover="this.style.background=\'var(--surface2)\'" onmouseout="this.style.background=\'none\'">'+logo+'<span>'+t.name+'</span><span style="color:var(--text3);font-size:11px;margin-left:auto;">'+(t.country||'')+'</span></div>';
+    }).join("");
+  },350);
+}
+function ftSelectTeam(inputId,resultsId,name){
+  document.getElementById(inputId).value=name;
+  document.getElementById(resultsId).style.display="none";
+}
+
 async function generateFullTicket(){
   var home=document.getElementById("ftHome").value.trim();
   var away=document.getElementById("ftAway").value.trim();
