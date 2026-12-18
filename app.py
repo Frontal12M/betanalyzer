@@ -1086,6 +1086,27 @@ def update_budget():
     save_tickets(data)
     return jsonify({"success": True, "budget": data["budget"]})
 
+@app.route("/api/tickets/reset", methods=["POST"])
+def reset_tickets():
+    """Reset ticket history — saves backup first"""
+    import shutil
+    backup_name = f"tickets_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    backup_path = os.path.join(os.path.dirname(__file__), backup_name)
+    shutil.copy2(TICKETS_FILE, backup_path)
+    # Keep won tickets for reference, clear everything else
+    old_data = load_tickets()
+    won_tickets = [t for t in old_data["tickets"] if t.get("status") == "won"]
+    new_data = {
+        "budget": 100,
+        "tickets": [],
+        "stats": {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0},
+        "won_archive": won_tickets,
+    }
+    save_tickets(new_data)
+    return jsonify({"ok": True, "backup": backup_name, "won_archived": len(won_tickets),
+                     "message": f"Historial reseteado. Backup guardado como {backup_name}"})
+
+
 # =============================================================
 # AUTO-RESOLVE TICKETS — checks results automatically
 # =============================================================
@@ -3015,122 +3036,60 @@ def auto_generate_league_tickets():
         return jsonify({"error": f"No se pudieron analizar suficientes partidos de {league_name}"}), 400
     
     generated = []
-    
-    # Ticket 1: GANADOR liga — picks de equipos con mayor % de victoria
-    ganador_picks = []
-    for m in analyzed:
-        if m["h_win_pct"] >= 60:
-            ganador_picks.append({
-                "pick": f"Gana {m['home']}",
-                "match": m["match"], "home": m["home"], "away": m["away"],
-                "sport": "futbol", "odds_decimal": round(1 + (100 - m["h_win_pct"]) / 100 * 1.8, 2),
-                "confidence_score": m["h_win_pct"], "confidence": "alta" if m["h_win_pct"] >= 70 else "media",
-                "start_time": m["time"], "category": "ganador"
-            })
-        elif m["a_win_pct"] >= 60:
-            ganador_picks.append({
-                "pick": f"Gana {m['away']}",
-                "match": m["match"], "home": m["home"], "away": m["away"],
-                "sport": "futbol", "odds_decimal": round(1 + (100 - m["a_win_pct"]) / 100 * 1.8, 2),
-                "confidence_score": m["a_win_pct"], "confidence": "alta" if m["a_win_pct"] >= 70 else "media",
-                "start_time": m["time"], "category": "ganador"
-            })
-    
-    ganador_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
-    if len(ganador_picks) >= 2:
-        top = ganador_picks[:max_legs]
-        combined = 1.0
-        for p in top: combined *= p["odds_decimal"]
-        t = {
-            "id": len(data["tickets"]) + len(generated) + 1,
-            "strategy": f"GANADOR {league_name.upper()}",
-            "strategy_desc": f"Favoritos de {league_name} hoy",
-            "picks": top, "combined_odds": round(combined, 2),
-            "legs": len(top), "amount": 100,
-            "created_at": now.isoformat(), "status": "pending", "payout": 0,
-            "auto_generated": True, "league_id": league_id,
-        }
-        generated.append(t)
-    
-    # Ticket 2: GOLES liga — Over 2.5
+
+    # ===== REGLAS GANADORAS (basadas en historial real) =====
+    # Over 2.5: 100% hit rate en Copa del Rey, 66.7% en Liga — UNICO MERCADO
+    # BTTS: 0% hit rate — ELIMINADO
+    # Ganador parlay: 0% hit rate — ELIMINADO
+    # MIX: 0% hit rate — ELIMINADO
+    # Max 2 patas por ticket — parlays 3+ no pegan
+    # Stakes: $50-75 por ticket (Kelly 3.6%)
+
+    # Solo Over 2.5 Goles
     goles_picks = []
     for m in analyzed:
-        if m["over25_pct"] >= 60 and m["total_expected"] >= 2.5:
+        if m["over25_pct"] >= 65 and m["total_expected"] >= 2.5:
             goles_picks.append({
                 "pick": f"Over 2.5 - {m['match']}",
                 "match": m["match"], "home": m["home"], "away": m["away"],
                 "sport": "futbol", "odds_decimal": round(1 + (100 - m["over25_pct"]) / 100 * 2, 2),
-                "confidence_score": m["over25_pct"], "confidence": "alta" if m["over25_pct"] >= 70 else "media",
-                "start_time": m["time"], "category": "goles"
+                "confidence_score": m["over25_pct"], "confidence": "alta" if m["over25_pct"] >= 75 else "media",
+                "start_time": m["time"], "category": "goles",
+                "detail": f"Expected {m['total_expected']} goles ({m['h_avg']} + {m['a_avg']}), Over 2.5 en {m['over25_pct']}% de partidos",
             })
-    
+
     goles_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
+
+    # Ticket 1: SINGLE OVER — el mejor Over 2.5 solo (mayor probabilidad)
+    if goles_picks:
+        best = goles_picks[0]
+        t = {
+            "id": len(data["tickets"]) + len(generated) + 1,
+            "strategy": f"OVER SEGURO {league_name.upper()}",
+            "strategy_desc": f"Over 2.5 mas probable de {league_name} — single = mayor chance",
+            "picks": [best], "combined_odds": best["odds_decimal"],
+            "legs": 1, "amount": 75,
+            "created_at": now.isoformat(), "status": "pending", "payout": 0,
+            "auto_generated": True, "league_id": league_id,
+        }
+        generated.append(t)
+
+    # Ticket 2: PARLAY 2 OVER — los 2 mejores Over 2.5 (max 2 patas)
     if len(goles_picks) >= 2:
-        top = goles_picks[:max_legs]
-        combined = 1.0
-        for p in top: combined *= p["odds_decimal"]
+        top2 = goles_picks[:2]
+        combined = top2[0]["odds_decimal"] * top2[1]["odds_decimal"]
         t = {
             "id": len(data["tickets"]) + len(generated) + 1,
             "strategy": f"GOLES {league_name.upper()}",
-            "strategy_desc": f"Over 2.5 goles en {league_name}",
-            "picks": top, "combined_odds": round(combined, 2),
-            "legs": len(top), "amount": 75,
+            "strategy_desc": f"Over 2.5 x2 en {league_name} — max 2 patas, basado en datos",
+            "picks": top2, "combined_odds": round(combined, 2),
+            "legs": 2, "amount": 50,
             "created_at": now.isoformat(), "status": "pending", "payout": 0,
             "auto_generated": True, "league_id": league_id,
         }
         generated.append(t)
-    
-    # Ticket 3: BTTS liga
-    btts_picks = []
-    for m in analyzed:
-        if m["btts_pct"] >= 60:
-            btts_picks.append({
-                "pick": f"BTTS Si - {m['match']}",
-                "match": m["match"], "home": m["home"], "away": m["away"],
-                "sport": "futbol", "odds_decimal": round(1 + (100 - m["btts_pct"]) / 100 * 2.5, 2),
-                "confidence_score": m["btts_pct"], "confidence": "alta" if m["btts_pct"] >= 70 else "media",
-                "start_time": m["time"], "category": "btts"
-            })
-    
-    btts_picks.sort(key=lambda x: x["confidence_score"], reverse=True)
-    if len(btts_picks) >= 2:
-        top = btts_picks[:max_legs]
-        combined = 1.0
-        for p in top: combined *= p["odds_decimal"]
-        t = {
-            "id": len(data["tickets"]) + len(generated) + 1,
-            "strategy": f"BTTS {league_name.upper()}",
-            "strategy_desc": f"Ambos anotan en {league_name}",
-            "picks": top, "combined_odds": round(combined, 2),
-            "legs": len(top), "amount": 50,
-            "created_at": now.isoformat(), "status": "pending", "payout": 0,
-            "auto_generated": True, "league_id": league_id,
-        }
-        generated.append(t)
-    
-    # Ticket 4: MIX liga — combine best of each category
-    mix_picks = []
-    if ganador_picks: mix_picks.append(ganador_picks[0])
-    if goles_picks: mix_picks.append(goles_picks[0])
-    if btts_picks and len(mix_picks) < 3: mix_picks.append(btts_picks[0])
-    # Fill with remaining ganador picks
-    for p in ganador_picks[1:]:
-        if len(mix_picks) >= max_legs: break
-        if p not in mix_picks: mix_picks.append(p)
-    
-    if len(mix_picks) >= 2:
-        combined = 1.0
-        for p in mix_picks: combined *= p["odds_decimal"]
-        t = {
-            "id": len(data["tickets"]) + len(generated) + 1,
-            "strategy": f"MIX {league_name.upper()}",
-            "strategy_desc": f"Mejor de cada categoria en {league_name}",
-            "picks": mix_picks, "combined_odds": round(combined, 2),
-            "legs": len(mix_picks), "amount": 75,
-            "created_at": now.isoformat(), "status": "pending", "payout": 0,
-            "auto_generated": True, "league_id": league_id,
-        }
-        generated.append(t)
+
+    # NO SE GENERA: BTTS (0% hit rate), Ganador parlay (0%), MIX (0%)
     
     if not generated:
         return jsonify({"error": f"No se pudieron generar tickets para {league_name}. Datos insuficientes."}), 400
