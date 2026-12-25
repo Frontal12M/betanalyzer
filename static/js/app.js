@@ -2770,127 +2770,347 @@ async function loadLineMovements(sportFilter) {
   var data = await api(url);
   if(!data || !data.movements || !data.movements.length) {
     el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2);">' +
-      '<p style="font-size:18px;margin-bottom:12px;">Sin datos de movimiento todavia</p>' +
-      '<p style="font-size:13px;">Haz click en "Tomar Snapshot" para capturar los momios actuales.<br>Toma otro snapshot en 30-60 minutos para ver como se mueven las lineas.</p>' +
-      '<p style="font-size:13px;margin-top:12px;color:var(--text3);">El sistema tambien toma snapshots automaticos cada 30 minutos.</p></div>';
+      '<p style="font-size:18px;margin-bottom:12px;">Sin datos de movimiento todav\u00eda</p>' +
+      '<p style="font-size:13px;">Haz click en "Tomar Snapshot" para capturar los momios actuales.<br>Toma otro snapshot en 30-60 minutos para ver c\u00f3mo se mueven las l\u00edneas.</p>' +
+      '<p style="font-size:13px;margin-top:12px;color:var(--text3);">El sistema tambi\u00e9n toma snapshots autom\u00e1ticos cada 30 minutos.</p></div>';
     return;
   }
-  
-  var html = '<div style="padding:0 24px;">';
+
+  // Store movements globally for ticket generation
+  window._lineMovements = data.movements;
+  window._lineRecommendations = data.recommendations || [];
+  window._lineTicketPicks = window._lineTicketPicks || [];
+
+  var html = '<div style="padding:0 16px;">';
 
   // Sport filter buttons (futbol first)
   html += '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">';
-  var filters = [{key:"all",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
+  var filters = [{key:"",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
   filters.forEach(function(f) {
-    var active = (!sportFilter && f.key==="all") || sportFilter===f.key;
-    html += '<button onclick="loadLineMovements(\'' + (f.key==="all"?"":f.key) + '\')" style="padding:6px 14px;border-radius:8px;border:1px solid ' + (active?"var(--accent)":"var(--border)") + ';background:' + (active?"rgba(0,212,170,0.12)":"var(--surface)") + ';color:' + (active?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">' + f.label + '</button>';
+    var active = (!sportFilter && f.key==="") || sportFilter===f.key;
+    html += '<button onclick="loadLineMovements(\'' + f.key + '\')" style="padding:6px 14px;border-radius:8px;border:1px solid ' + (active?"var(--accent)":"var(--border)") + ';background:' + (active?"rgba(0,212,170,0.12)":"var(--surface)") + ';color:' + (active?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">' + f.label + '</button>';
   });
   html += '</div>';
 
   // Stats row
-  html += '<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;">';
-  html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Juegos Trackeados</span><div style="font-size:24px;font-weight:800;color:var(--text);">' + data.total_games_tracked + '</div></div>';
-  html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Movimientos Fuertes</span><div style="font-size:24px;font-weight:800;color:var(--danger);">' + data.significant_moves + '</div></div>';
-  if(data.recommendations && data.recommendations.length) {
-    html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Recomendaciones</span><div style="font-size:24px;font-weight:800;color:var(--accent);">' + data.recommendations.length + '</div></div>';
-  }
+  html += '<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Trackeados</span><div style="font-size:22px;font-weight:800;color:var(--text);">' + data.total_games_tracked + '</div></div>';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Mov. Fuertes</span><div style="font-size:22px;font-weight:800;color:' + (data.significant_moves > 0 ? 'var(--danger)' : 'var(--text2)') + ';">' + data.significant_moves + '</div></div>';
+  var recCount = (data.recommendations||[]).length;
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Recomendaciones</span><div style="font-size:22px;font-weight:800;color:var(--accent);">' + recCount + '</div></div>';
   html += '</div>';
-  
-  // ===== AUTO RECOMMENDATIONS SECTION =====
-  if(data.recommendations && data.recommendations.length) {
-    html += '<div style="background:linear-gradient(135deg,rgba(0,212,170,0.08),rgba(0,102,255,0.08));border:1px solid rgba(0,212,170,0.2);border-radius:14px;padding:16px;margin-bottom:16px;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="color:var(--accent);font-size:15px;font-weight:800;">\ud83d\udca1 BetIQ Recomienda</h3>';
-    html += '<span style="font-size:10px;color:var(--text2);background:var(--surface);padding:3px 8px;border-radius:6px;">Basado en movimiento de l\u00edneas</span></div>';
-    data.recommendations.forEach(function(rec) {
-      var confColor = rec.confidence==="high" ? "var(--accent)" : "var(--warning)";
-      var confLabel = rec.confidence==="high" ? "Alta" : "Media";
-      var sportLabel = (rec.sport||"").toUpperCase();
-      html += '<div style="background:var(--surface);border-radius:10px;padding:12px;margin-bottom:8px;border-left:3px solid ' + confColor + ';">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
-      html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-family:var(--mono);font-size:14px;">' + rec.pick + '</strong>';
-      html += '<span style="font-size:10px;color:var(--bg);background:' + confColor + ';padding:2px 7px;border-radius:4px;font-weight:700;">Conf. ' + confLabel + '</span>';
-      html += '<span style="font-size:10px;color:var(--text2);background:var(--surface2);padding:2px 6px;border-radius:4px;">' + sportLabel + '</span></div>';
-      html += '</div>';
-      html += '<div style="font-size:12px;color:var(--text2);margin-bottom:4px;">' + rec.home + ' vs ' + rec.away + '</div>';
-      html += '<div style="font-size:11px;color:var(--text);line-height:1.5;">' + rec.reasoning + '</div>';
-      html += '</div>';
-    });
-    html += '</div>';
-  }
 
-  // Sharp alerts
-  var sharps = data.movements.filter(function(m){return m.is_sharp});
-  if(sharps.length) {
-    html += '<div style="background:linear-gradient(135deg,rgba(255,76,76,0.1),rgba(255,159,67,0.1));border:1px solid rgba(255,76,76,0.3);border-radius:12px;padding:16px;margin-bottom:16px;">';
-    html += '<h3 style="color:var(--danger);margin-bottom:12px;">\ud83d\udea8 Alertas Sharp Money (' + sharps.length + ')</h3>';
-    sharps.forEach(function(m) {
-      var biggest = m.biggest_move;
-      var arrow = biggest.direction === "down" ? "\u2198\ufe0f" : "\u2197\ufe0f";
-      var color = biggest.direction === "down" ? "var(--accent)" : "var(--danger)";
-      html += '<div style="background:var(--surface);border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
-      html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
-      html += '<div><strong style="color:var(--text);">' + m.home + ' vs ' + m.away + '</strong>';
-      html += '<div style="font-size:12px;color:var(--text2);">' + m.sport.toUpperCase() + ' \u00b7 ' + new Date(m.commence_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"}) + ' ' + new Date(m.commence_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) + '</div></div>';
-      html += '<div style="text-align:right;">';
-      if(m.sharp_side) {
-        html += '<div style="font-size:14px;font-weight:700;color:' + color + ';">' + arrow + ' Sharps en ' + m.sharp_side + '</div>';
-      }
-      html += '<div style="font-size:12px;color:var(--text2);">' + biggest.open + ' \u2192 ' + biggest.current + ' (' + (biggest.pct_change > 0 ? '+' : '') + biggest.pct_change + '%)</div>';
-      if(m.recommendation) {
-        html += '<div style="font-size:11px;color:var(--accent);margin-top:4px;font-weight:600;">\ud83d\udca1 ' + m.recommendation.pick + '</div>';
-      }
-      html += '</div></div></div>';
-    });
-    html += '</div>';
-  }
-  
-  // All movements
-  html += '<h3 style="color:var(--text);margin-bottom:12px;">Todos los Movimientos</h3>';
+  // ===== TICKET GENERATOR PANEL =====
+  html += '<div style="background:linear-gradient(135deg,rgba(0,212,170,0.06),rgba(0,102,255,0.06));border:1px solid rgba(0,212,170,0.2);border-radius:14px;padding:16px;margin-bottom:18px;">';
+  html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">';
+  html += '<h3 style="color:var(--accent);font-size:14px;font-weight:800;">\ud83c\udfab Generar Ticket desde L\u00edneas</h3>';
+  html += '<div style="display:flex;gap:6px;">';
+  html += '<button onclick="lineAutoSelectPicks()" style="background:var(--accent);color:var(--bg);border:none;padding:7px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u26a1 Auto-seleccionar</button>';
+  html += '<button onclick="lineClearPicks()" style="background:var(--surface);color:var(--text2);border:1px solid var(--border);padding:7px 14px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">Limpiar</button>';
+  html += '</div></div>';
+  html += '<div id="lineTicketPreview"></div>';
+  html += '</div>';
+
+  // ===== GROUP BY SPORT/LEAGUE =====
+  var sportNames = {
+    "premier": "\ud83c\udff4 Premier League",
+    "laliga": "\ud83c\uddea\ud83c\uddf8 La Liga",
+    "ligamx": "\ud83c\uddf2\ud83c\uddfd Liga MX",
+    "champions": "\u2b50 Champions League",
+    "copadelrey": "\ud83d\udc51 Copa del Rey",
+    "bundesliga": "\ud83c\udde9\ud83c\uddea Bundesliga",
+    "seriea": "\ud83c\uddee\ud83c\uddf9 Serie A",
+    "ligue1": "\ud83c\uddeb\ud83c\uddf7 Ligue 1",
+    "nba": "\ud83c\udfc0 NBA",
+    "nfl": "\ud83c\udfc8 NFL",
+    "nhl": "\ud83c\udfd2 NHL"
+  };
+
+  // Group movements by sport
+  var groups = {};
   data.movements.forEach(function(m) {
-    var biggest = m.biggest_move;
-    var arrow = biggest.direction === "down" ? "\u2198\ufe0f" : "\u2197\ufe0f";
-    var borderColor = m.is_sharp ? "var(--danger)" : "var(--border)";
-    html += '<div style="background:var(--surface);border:1px solid ' + borderColor + ';border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-    html += '<div><strong>' + m.home + ' vs ' + m.away + '</strong>';
-    html += '<span style="font-size:11px;color:var(--text3);margin-left:8px;">' + m.sport.toUpperCase() + '</span></div>';
-    html += '<span style="font-size:11px;color:var(--text3);">' + m.total_snapshots + ' snapshots</span></div>';
+    var sport = m.sport || "otro";
+    if(!groups[sport]) groups[sport] = [];
+    groups[sport].push(m);
+  });
+
+  // Sport display order: futbol first, then US sports
+  var sportOrder = ["premier","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"];
+  var sortedSports = Object.keys(groups).sort(function(a,b) {
+    var ia = sportOrder.indexOf(a); if(ia<0) ia = 99;
+    var ib = sportOrder.indexOf(b); if(ib<0) ib = 99;
+    return ia - ib;
+  });
+
+  sortedSports.forEach(function(sport) {
+    var games = groups[sport];
+    var sportLabel = sportNames[sport] || sport.toUpperCase();
     
-    var keys = Object.keys(m.movements);
-    html += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
-    if(keys.length) {
-      keys.forEach(function(k) {
-        var mv = m.movements[k];
-        var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
-        var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
-        var arr = mv.direction === "down" ? "\u25bc" : "\u25b2";
-        html += '<div style="background:' + bg + ';border-radius:6px;padding:4px 10px;font-size:12px;">';
-        html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
-        html += '<span style="color:' + c + ';font-weight:700;">' + mv.open + ' \u2192 ' + mv.current + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
-        html += '</div>';
-      });
-    } else if(m.current_odds) {
-      var co = m.current_odds;
-      if(co.h2h_home) html += '<div style="background:rgba(0,212,170,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">1</span> <span style="color:var(--accent);font-weight:700;">' + co.h2h_home + '</span></div>';
-      if(co.h2h_draw) html += '<div style="background:rgba(255,255,255,0.05);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">X</span> <span style="font-weight:700;">' + co.h2h_draw + '</span></div>';
-      if(co.h2h_away) html += '<div style="background:rgba(255,76,76,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">2</span> <span style="color:var(--danger);font-weight:700;">' + co.h2h_away + '</span></div>';
-      if(co.total_over) html += '<div style="background:rgba(255,159,67,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">O' + (m.total_point||'2.5') + '</span> <span style="color:#ff9f43;font-weight:700;">' + co.total_over + '</span></div>';
-      if(co.total_under) html += '<div style="background:rgba(162,155,254,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">U' + (m.total_point||'2.5') + '</span> <span style="color:#a29bfe;font-weight:700;">' + co.total_under + '</span></div>';
-      html += '<div style="font-size:10px;color:var(--text3);width:100%;margin-top:4px;">\u23f3 Esperando siguiente snapshot para detectar movimiento...</div>';
-    }
-    // Show recommendation if available
-    if(m.recommendation) {
-      html += '<div style="width:100%;margin-top:8px;background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.15);border-radius:8px;padding:8px 10px;display:flex;align-items:flex-start;gap:6px;">';
-      html += '<span style="font-size:14px;flex-shrink:0;">\ud83d\udca1</span>';
-      html += '<div style="font-size:11px;"><strong style="color:var(--accent);">' + m.recommendation.pick + '</strong>';
-      html += '<span style="color:var(--text2);"> \u2014 ' + m.recommendation.reasoning + '</span></div>';
+    html += '<div style="margin-bottom:20px;">';
+    html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">';
+    html += '<div style="width:3px;height:16px;background:var(--accent);border-radius:2px;"></div>';
+    html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">' + sportLabel + '</h3>';
+    html += '<span style="background:var(--surface2);color:var(--text2);font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;">' + games.length + '</span>';
+    html += '</div>';
+
+    // Games grid
+    html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;">';
+    
+    games.forEach(function(m) {
+      var biggest = m.biggest_move;
+      var hasRec = !!m.recommendation;
+      var isSharp = m.is_sharp;
+      var borderColor = isSharp ? "rgba(255,76,76,0.4)" : hasRec ? "rgba(0,212,170,0.3)" : "var(--border)";
+      var gameDate = new Date(m.commence_time);
+      var dateStr = gameDate.toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"});
+      var timeStr = gameDate.toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+      var isInTicket = (window._lineTicketPicks||[]).some(function(p){return p.game_key===m.game_key});
+
+      html += '<div style="background:var(--surface);border:1px solid ' + borderColor + ';border-radius:12px;padding:14px;cursor:pointer;transition:border-color .2s;" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'' + borderColor + '\'">';
+      
+      // Header: teams + date
+      html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">';
+      html += '<div style="flex:1;">';
+      html += '<div style="font-weight:700;font-size:14px;" onclick="showGameLineHistory(\'' + m.game_key + '\')">' + m.home + ' vs ' + m.away + '</div>';
+      html += '<div style="font-size:11px;color:var(--text2);margin-top:2px;">' + dateStr + ' \u00b7 ' + timeStr + '</div>';
       html += '</div>';
-    }
+      if(isSharp) {
+        html += '<span style="font-size:9px;font-weight:700;padding:3px 7px;border-radius:5px;background:rgba(255,76,76,0.15);color:var(--danger);text-transform:uppercase;">\ud83d\udea8 Sharp</span>';
+      }
+      html += '</div>';
+
+      // Odds movement chips
+      var keys = Object.keys(m.movements);
+      if(keys.length) {
+        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">';
+        keys.forEach(function(k) {
+          var mv = m.movements[k];
+          var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
+          var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
+          var arr = mv.direction === "down" ? "\u25bc" : "\u25b2";
+          html += '<div style="background:' + bg + ';border-radius:6px;padding:3px 8px;font-size:11px;">';
+          html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
+          html += '<span style="color:' + c + ';font-weight:700;">' + mv.open.toFixed(2) + '\u2192' + mv.current.toFixed(2) + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
+          html += '</div>';
+        });
+        html += '</div>';
+      } else if(m.current_odds) {
+        var co = m.current_odds;
+        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">';
+        if(co.h2h_home) html += '<div style="background:rgba(0,212,170,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">1</span> <span style="color:var(--accent);font-weight:700;">' + co.h2h_home + '</span></div>';
+        if(co.h2h_draw) html += '<div style="background:rgba(255,255,255,0.05);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">X</span> <span style="font-weight:700;">' + co.h2h_draw + '</span></div>';
+        if(co.h2h_away) html += '<div style="background:rgba(255,76,76,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">2</span> <span style="color:var(--danger);font-weight:700;">' + co.h2h_away + '</span></div>';
+        if(co.total_over) html += '<div style="background:rgba(255,159,67,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">O' + (m.total_point||'2.5') + '</span> <span style="color:#ff9f43;font-weight:700;">' + co.total_over + '</span></div>';
+        html += '</div>';
+      }
+
+      // Recommendation
+      if(hasRec) {
+        var rec = m.recommendation;
+        var confColor = rec.confidence==="high" ? "var(--accent)" : "var(--warning)";
+        html += '<div style="background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.15);border-radius:8px;padding:8px 10px;margin-bottom:8px;">';
+        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">';
+        html += '<span style="font-size:13px;">\ud83d\udca1</span>';
+        html += '<strong style="color:var(--accent);font-size:12px;">' + rec.pick + '</strong>';
+        html += '<span style="font-size:9px;color:var(--bg);background:' + confColor + ';padding:1px 6px;border-radius:4px;font-weight:700;">' + (rec.confidence==="high"?"ALTA":"MEDIA") + '</span>';
+        html += '</div>';
+        html += '<div style="font-size:10px;color:var(--text2);line-height:1.4;">' + rec.reasoning + '</div>';
+        html += '</div>';
+      }
+
+      // Add to ticket button
+      html += '<button onclick="event.stopPropagation();lineTogglePick(\'' + m.game_key + '\',\'' + (m.recommendation?m.recommendation.pick.replace(/'/g,"\\'"):"") + '\',\'' + m.home.replace(/'/g,"\\'") + '\',\'' + m.away.replace(/'/g,"\\'") + '\',\'' + (m.sport||"") + '\')" style="width:100%;padding:8px;border-radius:8px;border:1px solid ' + (isInTicket?"var(--accent)":"var(--border)") + ';background:' + (isInTicket?"rgba(0,212,170,0.12)":"var(--surface2)") + ';color:' + (isInTicket?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:11px;cursor:pointer;font-family:var(--font);transition:all .2s;">' + (isInTicket?"\u2713 En ticket \u2014 click para quitar":(hasRec?"\u002b Agregar " + m.recommendation.pick + " al ticket":"\u002b Agregar al ticket")) + '</button>';
+
+      html += '</div>';
+    });
+
     html += '</div></div>';
   });
-  
+
   html += '</div>';
   el.innerHTML = html;
+  lineRenderTicketPreview();
+}
+
+// ===== LINE TICKET FUNCTIONS =====
+
+function lineTogglePick(gameKey, pick, home, away, sport) {
+  if(!window._lineTicketPicks) window._lineTicketPicks = [];
+  var idx = window._lineTicketPicks.findIndex(function(p){return p.game_key===gameKey});
+  if(idx >= 0) {
+    window._lineTicketPicks.splice(idx, 1);
+  } else {
+    if(!pick) {
+      // No recommendation, use the biggest movement side
+      var m = (window._lineMovements||[]).find(function(x){return x.game_key===gameKey});
+      if(m && m.biggest_move) {
+        pick = m.biggest_move.label + " (" + home + " vs " + away + ")";
+      } else {
+        pick = home + " ML";
+      }
+    }
+    window._lineTicketPicks.push({game_key:gameKey, pick:pick, home:home, away:away, sport:sport});
+  }
+  // Re-render just the ticket preview and buttons
+  lineRenderTicketPreview();
+  // Update buttons without full re-render
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(inTicket) {
+        btn.innerHTML = "\u2713 En ticket \u2014 click para quitar";
+      } else {
+        var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+        btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+      }
+    }
+  });
+}
+
+function lineAutoSelectPicks() {
+  window._lineTicketPicks = [];
+  var recs = window._lineRecommendations || [];
+  // Pick top recommendations (high confidence first, max 4)
+  var sorted = recs.slice().sort(function(a,b) {
+    var ca = a.confidence==="high"?2:1;
+    var cb = b.confidence==="high"?2:1;
+    return cb - ca;
+  });
+  sorted.slice(0, 4).forEach(function(rec) {
+    window._lineTicketPicks.push({
+      game_key: rec.game_key,
+      pick: rec.pick,
+      home: rec.home,
+      away: rec.away,
+      sport: rec.sport
+    });
+  });
+  lineRenderTicketPreview();
+  // Also update the game card buttons
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(inTicket) btn.innerHTML = "\u2713 En ticket \u2014 click para quitar";
+    }
+  });
+}
+
+function lineClearPicks() {
+  window._lineTicketPicks = [];
+  lineRenderTicketPreview();
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    btn.style.borderColor = "var(--border)";
+    btn.style.background = "var(--surface2)";
+    btn.style.color = "var(--text2)";
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+      btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+    }
+  });
+}
+
+function lineRenderTicketPreview() {
+  var el = document.getElementById("lineTicketPreview");
+  if(!el) return;
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) {
+    el.innerHTML = '<p style="font-size:12px;color:var(--text2);text-align:center;padding:8px 0;">Selecciona picks de los partidos de abajo o usa \u26a1 Auto-seleccionar</p>';
+    return;
+  }
+  var html = '';
+  picks.forEach(function(p, i) {
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(0,212,170,0.1);font-size:13px;">';
+    html += '<div><strong style="font-family:var(--mono);">' + p.pick + '</strong>';
+    html += '<div style="font-size:10px;color:var(--text2);margin-top:1px;">' + p.home + ' vs ' + p.away + ' \u00b7 ' + (p.sport||"").toUpperCase() + '</div></div>';
+    html += '<button onclick="lineRemovePick(' + i + ')" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:14px;padding:4px 8px;">\u2715</button>';
+    html += '</div>';
+  });
+  html += '<div style="display:flex;gap:8px;margin-top:12px;">';
+  html += '<button onclick="lineSaveTicket()" style="flex:1;background:var(--accent);color:var(--bg);border:none;padding:10px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;font-family:var(--font);">\ud83d\udcbe Guardar Ticket (' + picks.length + ' patas)</button>';
+  html += '<button onclick="lineCopyTicket(this)" style="flex:1;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:10px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;font-family:var(--font);">\ud83d\udcCB Copiar</button>';
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+function lineRemovePick(index) {
+  window._lineTicketPicks.splice(index, 1);
+  lineRenderTicketPreview();
+  // Update buttons
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(!inTicket) {
+        var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+        btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+      }
+    }
+  });
+}
+
+async function lineSaveTicket() {
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) return;
+  var payload = {
+    picks: picks.map(function(p) {
+      return {pick: p.pick, match: p.home + " vs " + p.away, sport: p.sport, home: p.home, away: p.away, odds_decimal: 1.9};
+    }),
+    combined_odds: Math.round(Math.pow(1.9, picks.length) * 100) / 100,
+    legs: picks.length,
+    amount: 100,
+    source: "line_movement"
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      var btn = document.querySelector('#lineTicketPreview button[onclick*="lineSaveTicket"]');
+      if(btn) {
+        btn.innerHTML = '\u2705 Ticket #' + (d.ticket_id||'') + ' guardado!';
+        btn.style.background = 'rgba(0,212,170,0.2)';
+        btn.style.color = 'var(--accent)';
+        btn.disabled = true;
+        setTimeout(function() {
+          btn.innerHTML = '\ud83d\udcbe Guardar Ticket (' + picks.length + ' patas)';
+          btn.style.background = 'var(--accent)';
+          btn.style.color = 'var(--bg)';
+          btn.disabled = false;
+        }, 3000);
+      }
+    } else {
+      alert(d.error || d.message || 'Error guardando ticket');
+    }
+  } catch(e) {
+    alert('Error de conexi\u00f3n');
+  }
+}
+
+function lineCopyTicket(btn) {
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) return;
+  var text = '\ud83c\udfab BetIQ MX \u2014 Ticket Mov. L\u00ednea\n';
+  text += picks.map(function(p){return '\u2022 ' + p.pick + ' \u2014 ' + p.home + ' vs ' + p.away + ' (' + (p.sport||"").toUpperCase() + ')'}).join('\n');
+  text += '\nPatas: ' + picks.length;
+  try {
+    navigator.clipboard.writeText(text);
+    btn.innerHTML = '\u2705 Copiado!';
+    setTimeout(function(){btn.innerHTML = '\ud83d\udccb Copiar';}, 1500);
+  } catch(e) {
+    btn.innerHTML = 'Error';
+    setTimeout(function(){btn.innerHTML = '\ud83d\udccb Copiar';}, 1500);
+  }
 }
 
 async function showGameLineHistory(gameKey) {
