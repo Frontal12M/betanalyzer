@@ -2974,21 +2974,59 @@ function lineTogglePick(gameKey, pick, home, away, sport) {
 function lineAutoSelectPicks() {
   window._lineTicketPicks = [];
   var recs = window._lineRecommendations || [];
-  // Pick top recommendations (high confidence first, max 4)
-  var sorted = recs.slice().sort(function(a,b) {
-    var ca = a.confidence==="high"?2:1;
-    var cb = b.confidence==="high"?2:1;
-    return cb - ca;
-  });
-  sorted.slice(0, 4).forEach(function(rec) {
-    window._lineTicketPicks.push({
-      game_key: rec.game_key,
-      pick: rec.pick,
-      home: rec.home,
-      away: rec.away,
-      sport: rec.sport
+  // If we have recommendations, use those
+  if(recs.length) {
+    var sorted = recs.slice().sort(function(a,b) {
+      var ca = a.confidence==="high"?2:1;
+      var cb = b.confidence==="high"?2:1;
+      return cb - ca;
     });
-  });
+    sorted.slice(0, 4).forEach(function(rec) {
+      window._lineTicketPicks.push({
+        game_key: rec.game_key,
+        pick: rec.pick,
+        home: rec.home,
+        away: rec.away,
+        sport: rec.sport
+      });
+    });
+  } else {
+    // No strong recommendations — pick games with any movement, biggest first
+    var moves = (window._lineMovements || []).filter(function(m) {
+      return Object.keys(m.movements).length > 0;
+    }).sort(function(a,b) {
+      return Math.abs(b.biggest_move.pct_change) - Math.abs(a.biggest_move.pct_change);
+    });
+    moves.slice(0, 4).forEach(function(m) {
+      // Pick the side where odds are dropping (money coming in)
+      var bestPick = m.home + " ML";
+      var bestKey = null;
+      var bestPct = 0;
+      Object.keys(m.movements).forEach(function(k) {
+        var mv = m.movements[k];
+        if(mv.direction === "down" && Math.abs(mv.pct_change) > bestPct) {
+          bestPct = Math.abs(mv.pct_change);
+          bestKey = k;
+        }
+      });
+      if(bestKey) {
+        var mv = m.movements[bestKey];
+        if(bestKey === "h2h_home") bestPick = m.home + " ML";
+        else if(bestKey === "h2h_away") bestPick = m.away + " ML";
+        else if(bestKey === "h2h_draw") bestPick = "Empate";
+        else if(bestKey === "total_over") bestPick = "Over " + (m.total_point || "2.5");
+        else if(bestKey === "total_under") bestPick = "Under " + (m.total_point || "2.5");
+        else bestPick = mv.label + " (" + m.home + ")";
+      }
+      window._lineTicketPicks.push({
+        game_key: m.game_key,
+        pick: bestPick,
+        home: m.home,
+        away: m.away,
+        sport: m.sport
+      });
+    });
+  }
   lineRenderTicketPreview();
   // Also update the game card buttons
   document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
