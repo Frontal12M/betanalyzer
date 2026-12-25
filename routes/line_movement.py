@@ -512,7 +512,7 @@ def _build_auto_tickets(movements):
         if len(games) < 2:
             continue
 
-        # Score each game by favorite strength
+        # Score each game
         scored = []
         for g in games:
             co = g.get("current_odds", {})
@@ -534,15 +534,16 @@ def _build_auto_tickets(movements):
                 fav_odds = min(h_home, h_away)
                 fav_prob = round(1 / fav_odds * 100, 1) if fav_odds > 0 else 0
 
-            # Check draw value
+            # Draw info
             draw_move = g.get("movements", {}).get("h2h_draw", {})
             draw_dropping = draw_move.get("direction") == "down" if draw_move else False
             draw_prob = round(1 / h_draw * 100, 1) if h_draw and h_draw < 99 else 0
 
-            # Total (over/under) data
+            # Total info
             total_pt = g.get("total_point")
             total_over_odds = co.get("total_over") or 99
             total_under_odds = co.get("total_under") or 99
+            over_favored = total_over_odds < total_under_odds
 
             scored.append({
                 "game": g,
@@ -550,6 +551,7 @@ def _build_auto_tickets(movements):
                 "total_point": total_pt,
                 "total_over_odds": total_over_odds,
                 "total_under_odds": total_under_odds,
+                "over_favored": over_favored,
                 "fav_pick": fav_pick,
                 "fav_odds": round(fav_odds, 3),
                 "fav_prob": fav_prob,
@@ -558,181 +560,140 @@ def _build_auto_tickets(movements):
                 "draw_dropping": draw_dropping,
                 "home": g["home"],
                 "away": g["away"],
+                "h_home": h_home,
+                "h_away": h_away,
             })
 
         # Sort by favorite probability (strongest first)
         scored.sort(key=lambda x: x["fav_prob"], reverse=True)
 
-        # --- TICKET 1: SEGURO (top 3-4 strongest favorites) ---
-        safe_picks = [s for s in scored if s["fav_odds"] < 2.0][:4]
-        if len(safe_picks) >= 2:
+        def make_pick(s, pick, odds, extra=""):
+            return {
+                "pick": pick,
+                "game": f"{s['home']} vs {s['away']}",
+                "odds": round(odds, 3) if odds else 0,
+                "prob": round(1 / odds * 100, 1) if odds and odds > 0 else 0,
+                "home": s["home"],
+                "away": s["away"],
+                "start_time": s["commence_time"],
+                "extra": extra
+            }
+
+        def make_ticket(name, sport, ttype, desc, picks):
+            if len(picks) < 2:
+                return None
             combined = 1
-            for p in safe_picks:
-                combined *= p["fav_odds"]
-            tickets.append({
-                "name": f"{label} Seguro",
-                "sport": sport,
-                "type": "safe",
-                "desc": f"Los {len(safe_picks)} favoritos mas fuertes de {label}",
-                "picks": [{
-                    "pick": p["fav_pick"],
-                    "game": f"{p['home']} vs {p['away']}",
-                    "odds": p["fav_odds"],
-                    "prob": p["fav_prob"],
-                    "home": p["home"],
-                    "away": p["away"],
-                    "start_time": p["commence_time"]
-                } for p in safe_picks],
-                "combined_odds": round(combined, 2)
-            })
-
-        # --- TICKET 2: VALUE (mix of medium favorites + draw with movement) ---
-        value_picks = []
-        # Add medium favorites (odds 1.5 - 2.5)
-        for s in scored:
-            if 1.4 <= s["fav_odds"] <= 2.5 and len(value_picks) < 3:
-                value_picks.append({
-                    "pick": s["fav_pick"],
-                    "game": f"{s['home']} vs {s['away']}",
-                    "odds": s["fav_odds"],
-                    "prob": s["fav_prob"],
-                    "home": s["home"],
-                    "away": s["away"],
-                    "start_time": s["commence_time"]
-                })
-        # Add best draw if money coming in
-        draw_candidates = [s for s in scored if s["draw_dropping"] and s["draw_prob"] >= 25]
-        if draw_candidates and len(value_picks) < 4:
-            d = draw_candidates[0]
-            value_picks.append({
-                "pick": "Empate",
-                "game": f"{d['home']} vs {d['away']}",
-                "odds": d["draw_odds"],
-                "prob": d["draw_prob"],
-                "home": d["home"],
-                "away": d["away"],
-                "start_time": d["commence_time"]
-            })
-
-        if len(value_picks) >= 2:
-            combined = 1
-            for p in value_picks:
-                combined *= p["odds"]
-            tickets.append({
-                "name": f"{label} Value",
-                "sport": sport,
-                "type": "value",
-                "desc": f"Favoritos medios + empate con movimiento en {label}",
-                "picks": value_picks,
-                "combined_odds": round(combined, 2)
-            })
-
-        # --- TICKET 3: RIESGO (underdogs + high-odds picks) ---
-        risk_picks = []
-        for s in scored:
-            if s["fav_odds"] >= 2.0 and len(risk_picks) < 2:
-                risk_picks.append({
-                    "pick": s["fav_pick"],
-                    "game": f"{s['home']} vs {s['away']}",
-                    "odds": s["fav_odds"],
-                    "prob": s["fav_prob"],
-                    "home": s["home"],
-                    "away": s["away"],
-                    "start_time": s["commence_time"]
-                })
-        # Add draws with value
-        for s in scored:
-            if s["draw_prob"] >= 26 and len(risk_picks) < 4:
-                already = any(p["game"] == f"{s['home']} vs {s['away']}" for p in risk_picks)
-                if not already:
-                    risk_picks.append({
-                        "pick": "Empate",
-                        "game": f"{s['home']} vs {s['away']}",
-                        "odds": s["draw_odds"],
-                        "prob": s["draw_prob"],
-                        "home": s["home"],
-                        "away": s["away"],
-                        "start_time": s["commence_time"]
-                    })
-
-        if len(risk_picks) >= 3:
-            combined = 1
-            for p in risk_picks:
-                if p["odds"]:
+            for p in picks:
+                if p["odds"] and p["odds"] > 0:
                     combined *= p["odds"]
-            tickets.append({
-                "name": f"{label} Riesgo",
+            return {
+                "name": f"{label} {name}",
                 "sport": sport,
-                "type": "risk",
-                "desc": f"Picks agresivos de {label} — alto pago",
-                "picks": risk_picks,
+                "type": ttype,
+                "desc": desc,
+                "picks": picks,
                 "combined_odds": round(combined, 2)
-            })
+            }
 
-        # --- TICKET 4: GOLES (Over 2.5 where Over is favored) ---
+        # --- TICKET 1: 100% SEGURO (only odds < 1.55 — the safest) ---
+        ultra_safe = [s for s in scored if s["fav_odds"] < 1.55]
+        if len(ultra_safe) >= 2:
+            picks = [make_pick(s, s["fav_pick"], s["fav_odds"]) for s in ultra_safe[:5]]
+            t = make_ticket("100% Seguro", sport, "ultra_safe",
+                f"Solo los favoritos MAS fuertes de {label} (prob > 65%)", picks)
+            if t:
+                tickets.append(t)
+
+        # --- TICKET 2: SEGURO (odds < 2.0) ---
+        safe = [s for s in scored if s["fav_odds"] < 2.0]
+        if len(safe) >= 2:
+            picks = [make_pick(s, s["fav_pick"], s["fav_odds"]) for s in safe[:5]]
+            t = make_ticket("Seguro", sport, "safe",
+                f"Favoritos fuertes de {label}", picks)
+            if t:
+                tickets.append(t)
+
+        # --- TICKET 3: MIX COMBINADO (medium games + goals/BTTS mix) ---
+        # Games with odds 1.8 - 3.0 (not super favorites, not underdogs)
+        medium_games = [s for s in scored if 1.8 <= s["fav_odds"] <= 3.0]
+        if len(medium_games) >= 2:
+            mix_picks = []
+            for s in medium_games[:4]:
+                # For each medium game, pick the best market
+                # If Over is favored and low odds, go Over
+                if s["over_favored"] and s["total_over_odds"] < 2.0 and s["total_point"]:
+                    mix_picks.append(make_pick(s, f"Over {s['total_point']}",
+                        s["total_over_odds"], "Mercado favorece goles"))
+                # If it's a close game (draw > 27%), pick Double Chance or draw
+                elif s["draw_prob"] >= 27 and s["fav_odds"] < 2.5:
+                    # Double chance: favorite or draw
+                    dc_odds = round(1 / (1/s["fav_odds"] + 1/s["draw_odds"]) if s["draw_odds"] else s["fav_odds"], 3)
+                    mix_picks.append(make_pick(s, f"{s['fav_pick'].replace(' ML','')} o Empate",
+                        dc_odds, "Doble oportunidad"))
+                # Otherwise just the favorite
+                else:
+                    mix_picks.append(make_pick(s, s["fav_pick"], s["fav_odds"], "Favorito medio"))
+
+            t = make_ticket("Mix Combinado", sport, "mix",
+                f"Mezcla de mercados para partidos parejos de {label}", mix_picks)
+            if t:
+                tickets.append(t)
+
+        # --- TICKET 4: GOLES (Over where favored) ---
         goles_picks = []
         for s in scored:
             tp = s.get("total_point")
             to_odds = s.get("total_over_odds", 99)
             tu_odds = s.get("total_under_odds", 99)
-            if tp and to_odds < tu_odds and to_odds < 2.1 and len(goles_picks) < 4:
-                goles_picks.append({
-                    "pick": f"Over {tp}",
-                    "game": f"{s['home']} vs {s['away']}",
-                    "odds": round(to_odds, 3),
-                    "prob": round(1 / to_odds * 100, 1) if to_odds > 0 else 0,
-                    "home": s["home"],
-                    "away": s["away"],
-                    "start_time": s["commence_time"]
-                })
+            if tp and to_odds < tu_odds and to_odds < 2.1 and len(goles_picks) < 5:
+                goles_picks.append(make_pick(s, f"Over {tp}", to_odds))
 
-        if len(goles_picks) >= 2:
-            combined = 1
-            for p in goles_picks:
-                combined *= p["odds"]
-            tickets.append({
-                "name": f"{label} Goles",
-                "sport": sport,
-                "type": "goles",
-                "desc": f"Over en partidos donde el mercado favorece goles en {label}",
-                "picks": goles_picks,
-                "combined_odds": round(combined, 2)
-            })
+        t = make_ticket("Goles", sport, "goles",
+            f"Over en partidos donde el mercado favorece goles en {label}", goles_picks)
+        if t:
+            tickets.append(t)
 
-        # --- TICKET 5: UNDER (Under where Under is favored — defensive games) ---
+        # --- TICKET 5: DEFENSIVO (Under where favored) ---
         under_picks = []
         for s in scored:
             tp = s.get("total_point")
             to_odds = s.get("total_over_odds", 99)
             tu_odds = s.get("total_under_odds", 99)
-            if tp and tu_odds < to_odds and tu_odds < 2.1 and len(under_picks) < 4:
-                under_picks.append({
-                    "pick": f"Under {tp}",
-                    "game": f"{s['home']} vs {s['away']}",
-                    "odds": round(tu_odds, 3),
-                    "prob": round(1 / tu_odds * 100, 1) if tu_odds > 0 else 0,
-                    "home": s["home"],
-                    "away": s["away"],
-                    "start_time": s["commence_time"]
-                })
+            if tp and tu_odds < to_odds and tu_odds < 2.1 and len(under_picks) < 5:
+                under_picks.append(make_pick(s, f"Under {tp}", tu_odds))
 
-        if len(under_picks) >= 2:
-            combined = 1
-            for p in under_picks:
-                combined *= p["odds"]
-            tickets.append({
-                "name": f"{label} Defensivo",
-                "sport": sport,
-                "type": "under",
-                "desc": f"Under en partidos defensivos de {label}",
-                "picks": under_picks,
-                "combined_odds": round(combined, 2)
-            })
+        t = make_ticket("Defensivo", sport, "under",
+            f"Under en partidos defensivos de {label}", under_picks)
+        if t:
+            tickets.append(t)
 
-    # Sort: futbol first
-    sport_order = ["premier","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"]
-    type_order = ["safe","value","goles","under","risk"]
-    tickets.sort(key=lambda t: (sport_order.index(t["sport"]) if t["sport"] in sport_order else 99, type_order.index(t["type"]) if t["type"] in type_order else 99))
+        # --- TICKET 6: RIESGO (underdogs + draws with value) ---
+        risk_picks = []
+        # Underdogs with odds 2.0-3.5
+        for s in scored:
+            if s["fav_odds"] >= 2.0 and s["fav_odds"] <= 3.5 and len(risk_picks) < 2:
+                risk_picks.append(make_pick(s, s["fav_pick"], s["fav_odds"], "Favorito debil"))
+        # Draws with movement
+        for s in scored:
+            if s["draw_prob"] >= 25 and len(risk_picks) < 4:
+                already = any(p["game"] == f"{s['home']} vs {s['away']}" for p in risk_picks)
+                if not already and s["draw_odds"]:
+                    risk_picks.append(make_pick(s, "Empate", s["draw_odds"],
+                        f"Empate {s['draw_prob']}%"))
+
+        t = make_ticket("Riesgo", sport, "risk",
+            f"Picks agresivos de {label} — alto pago", risk_picks)
+        if t:
+            tickets.append(t)
+
+    # Sort: futbol first, then by type
+    sport_order = ["premier","laliga","champions","copadelrey","ligamx","bundesliga",
+                   "seriea","ligue1","nba","nfl","nhl"]
+    type_order = ["ultra_safe","safe","mix","goles","under","risk"]
+    tickets.sort(key=lambda t: (
+        sport_order.index(t["sport"]) if t["sport"] in sport_order else 99,
+        type_order.index(t["type"]) if t["type"] in type_order else 99
+    ))
 
     return tickets
 
