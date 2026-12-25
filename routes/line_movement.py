@@ -541,6 +541,7 @@ def _build_auto_tickets(movements):
 
             scored.append({
                 "game": g,
+                "commence_time": g.get("commence_time", ""),
                 "fav_pick": fav_pick,
                 "fav_odds": round(fav_odds, 3),
                 "fav_prob": fav_prob,
@@ -569,7 +570,10 @@ def _build_auto_tickets(movements):
                     "pick": p["fav_pick"],
                     "game": f"{p['home']} vs {p['away']}",
                     "odds": p["fav_odds"],
-                    "prob": p["fav_prob"]
+                    "prob": p["fav_prob"],
+                    "home": p["home"],
+                    "away": p["away"],
+                    "start_time": p["commence_time"]
                 } for p in safe_picks],
                 "combined_odds": round(combined, 2)
             })
@@ -583,7 +587,10 @@ def _build_auto_tickets(movements):
                     "pick": s["fav_pick"],
                     "game": f"{s['home']} vs {s['away']}",
                     "odds": s["fav_odds"],
-                    "prob": s["fav_prob"]
+                    "prob": s["fav_prob"],
+                    "home": s["home"],
+                    "away": s["away"],
+                    "start_time": s["commence_time"]
                 })
         # Add best draw if money coming in
         draw_candidates = [s for s in scored if s["draw_dropping"] and s["draw_prob"] >= 25]
@@ -593,7 +600,10 @@ def _build_auto_tickets(movements):
                 "pick": "Empate",
                 "game": f"{d['home']} vs {d['away']}",
                 "odds": d["draw_odds"],
-                "prob": d["draw_prob"]
+                "prob": d["draw_prob"],
+                "home": d["home"],
+                "away": d["away"],
+                "start_time": d["commence_time"]
             })
 
         if len(value_picks) >= 2:
@@ -617,7 +627,10 @@ def _build_auto_tickets(movements):
                     "pick": s["fav_pick"],
                     "game": f"{s['home']} vs {s['away']}",
                     "odds": s["fav_odds"],
-                    "prob": s["fav_prob"]
+                    "prob": s["fav_prob"],
+                    "home": s["home"],
+                    "away": s["away"],
+                    "start_time": s["commence_time"]
                 })
         # Add draws with value
         for s in scored:
@@ -628,7 +641,10 @@ def _build_auto_tickets(movements):
                         "pick": "Empate",
                         "game": f"{s['home']} vs {s['away']}",
                         "odds": s["draw_odds"],
-                        "prob": s["draw_prob"]
+                        "prob": s["draw_prob"],
+                        "home": s["home"],
+                        "away": s["away"],
+                        "start_time": s["commence_time"]
                     })
 
         if len(risk_picks) >= 3:

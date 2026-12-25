@@ -2778,6 +2778,7 @@ async function loadLineMovements(sportFilter) {
 
   // Store movements globally for ticket generation
   window._lineMovements = data.movements;
+  window._autoTickets = data.auto_tickets || [];
   window._lineRecommendations = data.recommendations || [];
   window._lineTicketPicks = window._lineTicketPicks || [];
 
@@ -2830,6 +2831,9 @@ async function loadLineMovements(sportFilter) {
       html += '<div><div style="font-size:10px;color:var(--text2);">Momio combinado</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:' + color + ';">@ ' + tk.combined_odds + '</div></div>';
       html += '<div style="text-align:right;"><div style="font-size:10px;color:var(--text2);">$100 \u2192</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:var(--accent);">$' + Math.round(tk.combined_odds * 100) + '</div></div>';
       html += '</div>';
+      // Save button
+      var tkIdx = data.auto_tickets.indexOf(tk);
+      html += '<button id="autoTkSave' + tkIdx + '" onclick="saveAutoTicket(' + tkIdx + ')" style="width:100%;margin-top:10px;padding:9px;border-radius:8px;border:none;background:var(--accent);color:var(--bg);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u{1F4BE} Guardar Ticket</button>';
       html += '</div>';
     });
     html += '</div></div>';
@@ -2986,6 +2990,47 @@ async function loadLineMovements(sportFilter) {
 }
 
 // ===== LINE TICKET FUNCTIONS =====
+
+
+async function saveAutoTicket(idx) {
+  var tk = (window._autoTickets || [])[idx];
+  if(!tk) return;
+  var btn = document.getElementById("autoTkSave" + idx);
+  if(btn) { btn.innerHTML = "Guardando..."; btn.disabled = true; }
+  var payload = {
+    picks: tk.picks.map(function(p) {
+      return {
+        pick: p.pick,
+        match: p.game,
+        sport: tk.sport,
+        home: p.home || "",
+        away: p.away || "",
+        odds_decimal: p.odds,
+        start_time: p.start_time || ""
+      };
+    }),
+    combined_odds: tk.combined_odds,
+    legs: tk.picks.length,
+    amount: 100,
+    source: "auto_line_movement",
+    strategy: tk.name
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      if(btn) {
+        btn.innerHTML = "\u2705 Ticket #" + (d.ticket_id||"") + " guardado!";
+        btn.style.background = "rgba(0,212,170,0.2)";
+        btn.style.color = "var(--accent)";
+      }
+    } else {
+      if(btn) { btn.innerHTML = d.error || "Error"; btn.disabled = false; }
+    }
+  } catch(e) {
+    if(btn) { btn.innerHTML = "Error de conexi\u00f3n"; btn.disabled = false; }
+  }
+}
 
 function lineTogglePick(gameKey, pick, home, away, sport) {
   if(!window._lineTicketPicks) window._lineTicketPicks = [];
@@ -3186,7 +3231,8 @@ async function lineSaveTicket() {
   if(!picks.length) return;
   var payload = {
     picks: picks.map(function(p) {
-      return {pick: p.pick, match: p.home + " vs " + p.away, sport: p.sport, home: p.home, away: p.away, odds_decimal: 1.9};
+      var mv = (window._lineMovements||[]).find(function(x){return x.game_key===p.game_key});
+        return {pick: p.pick, match: p.home + " vs " + p.away, sport: p.sport, home: p.home, away: p.away, odds_decimal: mv&&mv.current_odds?(Math.min(mv.current_odds.h2h_home||99,mv.current_odds.h2h_away||99)):1.9, start_time: mv?mv.commence_time:""};
     }),
     combined_odds: Math.round(Math.pow(1.9, picks.length) * 100) / 100,
     legs: picks.length,
