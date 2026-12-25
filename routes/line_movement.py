@@ -540,10 +540,9 @@ def _build_auto_tickets(movements):
             draw_prob = round(1 / h_draw * 100, 1) if h_draw and h_draw < 99 else 0
 
             # Total (over/under) data
-            total_pt = last_snapshot.get("total_point")
-            total_over_odds = co.get("h2h_home") and last_snapshot.get("total_over")  # just check it exists
-            total_over_odds = last_snapshot.get("total_over") or 99
-            total_under_odds = last_snapshot.get("total_under") or 99
+            total_pt = g.get("total_point")
+            total_over_odds = co.get("total_over") or 99
+            total_under_odds = co.get("total_under") or 99
 
             scored.append({
                 "game": g,
