@@ -1,4 +1,10 @@
-"""Line Movement tracking — detect sharp money by tracking odds changes."""
+"""Line Movement tracking — detect sharp money by tracking odds changes.
+
+Includes automatic recommendation engine based on:
+- Sharp vs public money divergence (Reverse Line Movement)
+- Magnitude and speed of line changes
+- Spread and total movement correlation
+"""
 from flask import Blueprint, jsonify, request
 import requests
 import json
@@ -31,6 +37,148 @@ def save_odds_history(data):
 def _game_key(home, away):
     """Create a unique key for a game"""
     return f"{home}_vs_{away}".lower().replace(" ", "_")
+
+
+def _generate_recommendation(game_data, moves, biggest, is_sharp, sharp_side, last_snapshot):
+    """Generate an automatic BetIQ recommendation based on line movement analysis.
+
+    Returns a dict with pick, confidence, reasoning, and type.
+    """
+    home = game_data["home"]
+    away = game_data["away"]
+    sport = game_data.get("sport", "")
+    recommendations = []
+
+    # --- Strategy 1: Reverse Line Movement (RLM) ---
+    # When the line moves AGAINST the public side = sharp money signal
+    if is_sharp and sharp_side:
+        # Determine which side sharps are on
+        for key, mv in moves.items():
+            if mv["direction"] == "down" and abs(mv["pct_change"]) >= 3:
+                confidence = "high" if abs(mv["pct_change"]) >= 5 else "medium"
+                pct = abs(mv["pct_change"])
+
+                if key == "h2h_home":
+                    pick = f"{home} ML"
+                    reasoning = (
+                        f"Momios de {home} bajaron {pct}% ({mv['open']} -> {mv['current']}). "
+                        f"Dinero sharp entrando fuerte en el local. "
+                        f"Movimiento de linea confirma valor en {home}."
+                    )
+                elif key == "h2h_away":
+                    pick = f"{away} ML"
+                    reasoning = (
+                        f"Momios de {away} bajaron {pct}% ({mv['open']} -> {mv['current']}). "
+                        f"Sharp money apoyando al visitante. "
+                        f"Cuando el dinero profesional se mueve contra el publico, hay edge."
+                    )
+                elif key == "total_over":
+                    total_pt = last_snapshot.get("total_point", "?")
+                    pick = f"Over {total_pt}"
+                    reasoning = (
+                        f"Over bajo {pct}% ({mv['open']} -> {mv['current']}). "
+                        f"Dinero sharp entrando al Over. "
+                        f"Linea de total {total_pt} con presion alcista."
+                    )
+                elif key == "total_under":
+                    total_pt = last_snapshot.get("total_point", "?")
+                    pick = f"Under {total_pt}"
+                    reasoning = (
+                        f"Under bajo {pct}% ({mv['open']} -> {mv['current']}). "
+                        f"Sharps apostando al Under. "
+                        f"Linea de total {total_pt} con presion a la baja."
+                    )
+                elif key == "h2h_draw":
+                    pick = "Empate"
+                    reasoning = (
+                        f"Empate bajo {pct}% ({mv['open']} -> {mv['current']}). "
+                        f"Dinero sharp entrando al empate — senal inusual de value."
+                    )
+                else:
+                    continue
+
+                recommendations.append({
+                    "pick": pick,
+                    "confidence": confidence,
+                    "reasoning": reasoning,
+                    "type": "sharp_money",
+                    "strength": pct
+                })
+
+    # --- Strategy 2: Spread movement analysis ---
+    spread_pt = last_snapshot.get("spread_point")
+    if spread_pt is not None:
+        first_spread = None
+        odds_list = game_data.get("odds", [])
+        if odds_list:
+            first_spread = odds_list[0].get("spread_point")
+
+        if first_spread is not None and first_spread != spread_pt:
+            spread_change = spread_pt - first_spread
+            if abs(spread_change) >= 1:
+                if spread_change < 0:
+                    # Spread got more favorable for home
+                    pick = f"{home} {spread_pt}"
+                    reasoning = (
+                        f"Spread movio de {first_spread} a {spread_pt} a favor de {home}. "
+                        f"Movimiento de {abs(spread_change)} pts indica dinero fuerte en el local."
+                    )
+                else:
+                    pick = f"{away} +{abs(spread_pt)}" if spread_pt < 0 else f"{away} {spread_pt}"
+                    reasoning = (
+                        f"Spread movio de {first_spread} a {spread_pt}. "
+                        f"Linea se movio a favor de {away}, indicando value en el visitante."
+                    )
+                recommendations.append({
+                    "pick": pick,
+                    "confidence": "medium",
+                    "reasoning": reasoning,
+                    "type": "spread_move",
+                    "strength": abs(spread_change)
+                })
+
+    # --- Strategy 3: Total line significant move ---
+    total_pt = last_snapshot.get("total_point")
+    if total_pt is not None and len(game_data.get("odds", [])) > 1:
+        first_total = game_data["odds"][0].get("total_point")
+        if first_total is not None and first_total != total_pt:
+            total_change = total_pt - first_total
+            if abs(total_change) >= 1.5:
+                if total_change > 0:
+                    pick = f"Over {total_pt}"
+                    reasoning = (
+                        f"Total subio de {first_total} a {total_pt} (+{total_change}). "
+                        f"Movimiento grande indica expectativa de juego ofensivo."
+                    )
+                else:
+                    pick = f"Under {total_pt}"
+                    reasoning = (
+                        f"Total bajo de {first_total} a {total_pt} ({total_change}). "
+                        f"Movimiento defensivo fuerte, se espera juego cerrado."
+                    )
+                recommendations.append({
+                    "pick": pick,
+                    "confidence": "medium" if abs(total_change) < 3 else "high",
+                    "reasoning": reasoning,
+                    "type": "total_move",
+                    "strength": abs(total_change)
+                })
+
+    # Pick the best recommendation (highest strength)
+    if not recommendations:
+        return None
+
+    recommendations.sort(key=lambda r: r["strength"], reverse=True)
+    best = recommendations[0]
+
+    return {
+        "pick": best["pick"],
+        "confidence": best["confidence"],
+        "reasoning": best["reasoning"],
+        "type": best["type"],
+        "all_signals": len(recommendations),
+        "alternatives": [r["pick"] for r in recommendations[1:3]]  # up to 2 alternatives
+    }
 
 
 @bp.route("/api/line-movement/snapshot", methods=["POST"])
@@ -156,11 +304,16 @@ def take_snapshot():
 
 @bp.route("/api/line-movement")
 def get_line_movements():
-    """Get all games with significant line movement"""
+    """Get all games with significant line movement, now with auto recommendations."""
     history = load_odds_history()
+    sport_filter = request.args.get("sport", "all")
     movements = []
 
     for gk, game_data in history["snapshots"].items():
+        # Apply sport filter
+        if sport_filter != "all" and game_data.get("sport", "") != sport_filter:
+            continue
+
         odds_list = game_data.get("odds", [])
         if not odds_list:
             continue
@@ -186,23 +339,27 @@ def get_line_movements():
                     "direction": direction, "snapshots": len(odds_list)
                 }
 
-        if not moves:
-            continue
-
-        # Find the biggest movement
-        biggest = max(moves.values(), key=lambda x: abs(x["pct_change"]))
+        # Find the biggest movement (even if no moves, include game with current odds)
+        if moves:
+            biggest = max(moves.values(), key=lambda x: abs(x["pct_change"]))
+        else:
+            biggest = {"label": "-", "open": 0, "current": 0, "pct_change": 0, "direction": "flat"}
 
         # Determine if sharp money signal
-        is_sharp = abs(biggest["pct_change"]) >= 3  # 3%+ change is significant
+        is_sharp = bool(moves) and abs(biggest["pct_change"]) >= 3
         sharp_side = None
         if is_sharp:
-            # Odds going DOWN = money coming in on that side
             for key, mv in moves.items():
                 if mv["direction"] == "down" and abs(mv["pct_change"]) >= 3:
                     sharp_side = mv["label"]
                     break
 
-        movements.append({
+        # Generate automatic recommendation
+        recommendation = None
+        if moves:
+            recommendation = _generate_recommendation(game_data, moves, biggest, is_sharp, sharp_side, last)
+
+        entry = {
             "game_key": gk,
             "home": game_data["home"],
             "away": game_data["away"],
@@ -217,15 +374,44 @@ def get_line_movements():
             "sharp_side": sharp_side,
             "total_point": last.get("total_point"),
             "spread_point": last.get("spread_point"),
-        })
+            "current_odds": {
+                "h2h_home": last.get("h2h_home"),
+                "h2h_away": last.get("h2h_away"),
+                "h2h_draw": last.get("h2h_draw"),
+                "total_over": last.get("total_over"),
+                "total_under": last.get("total_under"),
+            },
+        }
+        if recommendation:
+            entry["recommendation"] = recommendation
 
-    # Sort by biggest movement first
-    movements.sort(key=lambda x: abs(x["biggest_move"]["pct_change"]), reverse=True)
+        movements.append(entry)
+
+    # Sort: sharp moves first, then by biggest movement
+    movements.sort(key=lambda x: (not x["is_sharp"], -abs(x["biggest_move"]["pct_change"])))
+
+    # Gather recommended picks for quick ticket building
+    recommended_picks = []
+    for m in movements:
+        rec = m.get("recommendation")
+        if rec and rec.get("confidence") in ("high", "medium"):
+            recommended_picks.append({
+                "game_key": m["game_key"],
+                "home": m["home"],
+                "away": m["away"],
+                "sport": m["sport"],
+                "commence_time": m["commence_time"],
+                "pick": rec["pick"],
+                "confidence": rec["confidence"],
+                "reasoning": rec["reasoning"],
+                "type": rec["type"],
+            })
 
     return jsonify({
         "movements": movements,
         "total_games_tracked": len(history["snapshots"]),
         "significant_moves": sum(1 for m in movements if m["is_sharp"]),
+        "recommendations": recommended_picks,
         "generated_at": datetime.now(timezone.utc).isoformat()
     })
 

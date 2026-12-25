@@ -2761,11 +2761,13 @@ async function takeOddsSnapshot() {
   }
 }
 
-async function loadLineMovements() {
+async function loadLineMovements(sportFilter) {
   var el = document.getElementById("lineMovementContent");
   if(!el) return;
   el.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
-  var data = await api("/api/line-movement");
+  var url = "/api/line-movement";
+  if(sportFilter) url += "?sport=" + sportFilter;
+  var data = await api(url);
   if(!data || !data.movements || !data.movements.length) {
     el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2);">' +
       '<p style="font-size:18px;margin-bottom:12px;">Sin datos de movimiento todavia</p>' +
@@ -2775,29 +2777,68 @@ async function loadLineMovements() {
   }
   
   var html = '<div style="padding:0 24px;">';
+
+  // Sport filter buttons (futbol first)
+  html += '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">';
+  var filters = [{key:"all",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
+  filters.forEach(function(f) {
+    var active = (!sportFilter && f.key==="all") || sportFilter===f.key;
+    html += '<button onclick="loadLineMovements(\'' + (f.key==="all"?"":f.key) + '\')" style="padding:6px 14px;border-radius:8px;border:1px solid ' + (active?"var(--accent)":"var(--border)") + ';background:' + (active?"rgba(0,212,170,0.12)":"var(--surface)") + ';color:' + (active?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">' + f.label + '</button>';
+  });
+  html += '</div>';
+
+  // Stats row
   html += '<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;">';
   html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Juegos Trackeados</span><div style="font-size:24px;font-weight:800;color:var(--text);">' + data.total_games_tracked + '</div></div>';
   html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Movimientos Fuertes</span><div style="font-size:24px;font-weight:800;color:var(--danger);">' + data.significant_moves + '</div></div>';
+  if(data.recommendations && data.recommendations.length) {
+    html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Recomendaciones</span><div style="font-size:24px;font-weight:800;color:var(--accent);">' + data.recommendations.length + '</div></div>';
+  }
   html += '</div>';
   
-  // Sharp alerts first
+  // ===== AUTO RECOMMENDATIONS SECTION =====
+  if(data.recommendations && data.recommendations.length) {
+    html += '<div style="background:linear-gradient(135deg,rgba(0,212,170,0.08),rgba(0,102,255,0.08));border:1px solid rgba(0,212,170,0.2);border-radius:14px;padding:16px;margin-bottom:16px;">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="color:var(--accent);font-size:15px;font-weight:800;">\ud83d\udca1 BetIQ Recomienda</h3>';
+    html += '<span style="font-size:10px;color:var(--text2);background:var(--surface);padding:3px 8px;border-radius:6px;">Basado en movimiento de l\u00edneas</span></div>';
+    data.recommendations.forEach(function(rec) {
+      var confColor = rec.confidence==="high" ? "var(--accent)" : "var(--warning)";
+      var confLabel = rec.confidence==="high" ? "Alta" : "Media";
+      var sportLabel = (rec.sport||"").toUpperCase();
+      html += '<div style="background:var(--surface);border-radius:10px;padding:12px;margin-bottom:8px;border-left:3px solid ' + confColor + ';">';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
+      html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong style="font-family:var(--mono);font-size:14px;">' + rec.pick + '</strong>';
+      html += '<span style="font-size:10px;color:var(--bg);background:' + confColor + ';padding:2px 7px;border-radius:4px;font-weight:700;">Conf. ' + confLabel + '</span>';
+      html += '<span style="font-size:10px;color:var(--text2);background:var(--surface2);padding:2px 6px;border-radius:4px;">' + sportLabel + '</span></div>';
+      html += '</div>';
+      html += '<div style="font-size:12px;color:var(--text2);margin-bottom:4px;">' + rec.home + ' vs ' + rec.away + '</div>';
+      html += '<div style="font-size:11px;color:var(--text);line-height:1.5;">' + rec.reasoning + '</div>';
+      html += '</div>';
+    });
+    html += '</div>';
+  }
+
+  // Sharp alerts
   var sharps = data.movements.filter(function(m){return m.is_sharp});
   if(sharps.length) {
     html += '<div style="background:linear-gradient(135deg,rgba(255,76,76,0.1),rgba(255,159,67,0.1));border:1px solid rgba(255,76,76,0.3);border-radius:12px;padding:16px;margin-bottom:16px;">';
-    html += '<h3 style="color:var(--danger);margin-bottom:12px;">🚨 Alertas Sharp Money (' + sharps.length + ')</h3>';
+    html += '<h3 style="color:var(--danger);margin-bottom:12px;">\ud83d\udea8 Alertas Sharp Money (' + sharps.length + ')</h3>';
     sharps.forEach(function(m) {
       var biggest = m.biggest_move;
-      var arrow = biggest.direction === "down" ? "↘️" : "↗️";
+      var arrow = biggest.direction === "down" ? "\u2198\ufe0f" : "\u2197\ufe0f";
       var color = biggest.direction === "down" ? "var(--accent)" : "var(--danger)";
       html += '<div style="background:var(--surface);border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
       html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
       html += '<div><strong style="color:var(--text);">' + m.home + ' vs ' + m.away + '</strong>';
-      html += '<div style="font-size:12px;color:var(--text2);">' + m.sport.toUpperCase() + ' · ' + new Date(m.commence_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"}) + ' ' + new Date(m.commence_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) + '</div></div>';
+      html += '<div style="font-size:12px;color:var(--text2);">' + m.sport.toUpperCase() + ' \u00b7 ' + new Date(m.commence_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"}) + ' ' + new Date(m.commence_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) + '</div></div>';
       html += '<div style="text-align:right;">';
       if(m.sharp_side) {
         html += '<div style="font-size:14px;font-weight:700;color:' + color + ';">' + arrow + ' Sharps en ' + m.sharp_side + '</div>';
       }
-      html += '<div style="font-size:12px;color:var(--text2);">' + biggest.open + ' → ' + biggest.current + ' (' + (biggest.pct_change > 0 ? '+' : '') + biggest.pct_change + '%)</div>';
+      html += '<div style="font-size:12px;color:var(--text2);">' + biggest.open + ' \u2192 ' + biggest.current + ' (' + (biggest.pct_change > 0 ? '+' : '') + biggest.pct_change + '%)</div>';
+      if(m.recommendation) {
+        html += '<div style="font-size:11px;color:var(--accent);margin-top:4px;font-weight:600;">\ud83d\udca1 ' + m.recommendation.pick + '</div>';
+      }
       html += '</div></div></div>';
     });
     html += '</div>';
@@ -2807,7 +2848,7 @@ async function loadLineMovements() {
   html += '<h3 style="color:var(--text);margin-bottom:12px;">Todos los Movimientos</h3>';
   data.movements.forEach(function(m) {
     var biggest = m.biggest_move;
-    var arrow = biggest.direction === "down" ? "↘️" : "↗️";
+    var arrow = biggest.direction === "down" ? "\u2198\ufe0f" : "\u2197\ufe0f";
     var borderColor = m.is_sharp ? "var(--danger)" : "var(--border)";
     html += '<div style="background:var(--surface);border:1px solid ' + borderColor + ';border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
@@ -2815,7 +2856,6 @@ async function loadLineMovements() {
     html += '<span style="font-size:11px;color:var(--text3);margin-left:8px;">' + m.sport.toUpperCase() + '</span></div>';
     html += '<span style="font-size:11px;color:var(--text3);">' + m.total_snapshots + ' snapshots</span></div>';
     
-    // Show movements or current odds
     var keys = Object.keys(m.movements);
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
     if(keys.length) {
@@ -2823,7 +2863,7 @@ async function loadLineMovements() {
         var mv = m.movements[k];
         var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
         var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
-        var arr = mv.direction === "down" ? "\u25BC" : "\u25B2";
+        var arr = mv.direction === "down" ? "\u25bc" : "\u25b2";
         html += '<div style="background:' + bg + ';border-radius:6px;padding:4px 10px;font-size:12px;">';
         html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
         html += '<span style="color:' + c + ';font-weight:700;">' + mv.open + ' \u2192 ' + mv.current + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
@@ -2836,7 +2876,15 @@ async function loadLineMovements() {
       if(co.h2h_away) html += '<div style="background:rgba(255,76,76,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">2</span> <span style="color:var(--danger);font-weight:700;">' + co.h2h_away + '</span></div>';
       if(co.total_over) html += '<div style="background:rgba(255,159,67,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">O' + (m.total_point||'2.5') + '</span> <span style="color:#ff9f43;font-weight:700;">' + co.total_over + '</span></div>';
       if(co.total_under) html += '<div style="background:rgba(162,155,254,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">U' + (m.total_point||'2.5') + '</span> <span style="color:#a29bfe;font-weight:700;">' + co.total_under + '</span></div>';
-      html += '<div style="font-size:10px;color:var(--text3);width:100%;margin-top:4px;">\u23F3 Esperando siguiente snapshot para detectar movimiento...</div>';
+      html += '<div style="font-size:10px;color:var(--text3);width:100%;margin-top:4px;">\u23f3 Esperando siguiente snapshot para detectar movimiento...</div>';
+    }
+    // Show recommendation if available
+    if(m.recommendation) {
+      html += '<div style="width:100%;margin-top:8px;background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.15);border-radius:8px;padding:8px 10px;display:flex;align-items:flex-start;gap:6px;">';
+      html += '<span style="font-size:14px;flex-shrink:0;">\ud83d\udca1</span>';
+      html += '<div style="font-size:11px;"><strong style="color:var(--accent);">' + m.recommendation.pick + '</strong>';
+      html += '<span style="color:var(--text2);"> \u2014 ' + m.recommendation.reasoning + '</span></div>';
+      html += '</div>';
     }
     html += '</div></div>';
   });
