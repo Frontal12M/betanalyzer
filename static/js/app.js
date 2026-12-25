@@ -2904,6 +2904,24 @@ async function loadLineMovements(sportFilter) {
         html += '</div>';
       }
 
+      // Mini-analysis
+      if(m.analysis) {
+        html += '<div style="background:var(--surface2);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11px;color:var(--text2);line-height:1.6;">';
+        html += '<span style="color:var(--accent);font-weight:700;">\u{1F4CA} An\u00e1lisis:</span> ';
+        var parts = m.analysis.split(" | ");
+        parts.forEach(function(p, i) {
+          if(i > 0) html += '<br>';
+          // Highlight key words
+          p = p.replace(/FAVORITO/g, '<span style="color:var(--accent);font-weight:700;">FAVORITO</span>');
+          p = p.replace(/dinero entrando/g, '<span style="color:var(--accent);">dinero entrando</span>');
+          p = p.replace(/dinero saliendo/g, '<span style="color:var(--danger);">dinero saliendo</span>');
+          p = p.replace(/Over/g, '<span style="color:#ff9f43;font-weight:600;">Over</span>');
+          p = p.replace(/Under/g, '<span style="color:#a29bfe;font-weight:600;">Under</span>');
+          html += p;
+        });
+        html += '</div>';
+      }
+
       // Recommendation
       if(hasRec) {
         var rec = m.recommendation;

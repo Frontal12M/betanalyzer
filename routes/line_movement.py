@@ -39,6 +39,71 @@ def _game_key(home, away):
     return f"{home}_vs_{away}".lower().replace(" ", "_")
 
 
+
+def _generate_analysis(game_data, last_snapshot, moves):
+    """Generate a mini-analysis for each game based on current odds and movements."""
+    home = game_data["home"]
+    away = game_data["away"]
+
+    h2h_home = last_snapshot.get("h2h_home")
+    h2h_away = last_snapshot.get("h2h_away")
+    h2h_draw = last_snapshot.get("h2h_draw")
+    total_pt = last_snapshot.get("total_point")
+    spread_pt = last_snapshot.get("spread_point")
+
+    analysis = []
+
+    # 1. Who is favored?
+    if h2h_home and h2h_away:
+        if h2h_home < h2h_away:
+            prob_home = round(1 / h2h_home * 100, 1)
+            analysis.append(f"{home} es FAVORITO con {prob_home}% de probabilidad implicita (momio {h2h_home})")
+        elif h2h_away < h2h_home:
+            prob_away = round(1 / h2h_away * 100, 1)
+            analysis.append(f"{away} es FAVORITO con {prob_away}% de probabilidad implicita (momio {h2h_away})")
+        else:
+            analysis.append(f"Partido parejo — momios muy similares ({h2h_home} vs {h2h_away})")
+
+        # Draw probability
+        if h2h_draw:
+            prob_draw = round(1 / h2h_draw * 100, 1)
+            if prob_draw >= 28:
+                analysis.append(f"Empate con {prob_draw}% de probabilidad — partido cerrado esperado")
+            elif prob_draw >= 25:
+                analysis.append(f"Empate posible ({prob_draw}%)")
+
+    # 2. Total analysis
+    if total_pt:
+        analysis.append(f"Linea de total: {total_pt} goles/puntos")
+        total_over = last_snapshot.get("total_over")
+        total_under = last_snapshot.get("total_under")
+        if total_over and total_under:
+            if total_over < total_under:
+                analysis.append(f"Mercado favorece el Over (momio {total_over} vs Under {total_under})")
+            elif total_under < total_over:
+                analysis.append(f"Mercado favorece el Under (momio {total_under} vs Over {total_over})")
+
+    # 3. Spread analysis
+    if spread_pt is not None:
+        if spread_pt < 0:
+            analysis.append(f"{home} da {abs(spread_pt)} puntos de ventaja (spread {spread_pt})")
+        elif spread_pt > 0:
+            analysis.append(f"{away} recibe {spread_pt} puntos de ventaja")
+
+    # 4. Movement signals
+    signals = []
+    for key, mv in moves.items():
+        if mv["direction"] == "down":
+            signals.append(f"{mv['label']} bajando {abs(mv['pct_change'])}% — dinero entrando")
+        elif abs(mv["pct_change"]) >= 1:
+            signals.append(f"{mv['label']} subiendo {abs(mv['pct_change'])}% — dinero saliendo")
+
+    if signals:
+        analysis.append("Movimientos: " + "; ".join(signals))
+
+    return " | ".join(analysis) if analysis else None
+
+
 def _generate_recommendation(game_data, moves, biggest, is_sharp, sharp_side, last_snapshot):
     """Generate an automatic BetIQ recommendation based on line movement analysis.
 
@@ -382,6 +447,10 @@ def get_line_movements():
                 "total_under": last.get("total_under"),
             },
         }
+        # Add mini-analysis
+        mini_analysis = _generate_analysis(game_data, last, moves)
+        if mini_analysis:
+            entry["analysis"] = mini_analysis
         if recommendation:
             entry["recommendation"] = recommendation
 
