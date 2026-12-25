@@ -3009,39 +3009,69 @@ function lineAutoSelectPicks() {
       });
     });
   } else {
-    // No strong recommendations — pick games with any movement, biggest first
-    var moves = (window._lineMovements || []).filter(function(m) {
-      return Object.keys(m.movements).length > 0;
-    }).sort(function(a,b) {
-      return Math.abs(b.biggest_move.pct_change) - Math.abs(a.biggest_move.pct_change);
+    // No strong recommendations — pick the FAVORITE of each game, prioritize biggest movements
+    var allGames = (window._lineMovements || []).filter(function(m) {
+      return m.current_odds && (m.current_odds.h2h_home || m.current_odds.h2h_away);
     });
-    moves.slice(0, 4).forEach(function(m) {
-      // Pick the side where odds are dropping (money coming in)
-      var bestPick = m.home + " ML";
-      var bestKey = null;
-      var bestPct = 0;
-      Object.keys(m.movements).forEach(function(k) {
-        var mv = m.movements[k];
-        if(mv.direction === "down" && Math.abs(mv.pct_change) > bestPct) {
-          bestPct = Math.abs(mv.pct_change);
-          bestKey = k;
+    // Score each game: lower odds = stronger favorite = better pick
+    var scored = allGames.map(function(m) {
+      var co = m.current_odds;
+      var homeOdds = co.h2h_home || 99;
+      var awayOdds = co.h2h_away || 99;
+      var drawOdds = co.h2h_draw || 99;
+      var bestPick, bestOdds, pickType;
+      // Pick the clear favorite (lowest odds)
+      if(homeOdds < awayOdds && homeOdds < drawOdds) {
+        bestPick = m.home + " ML";
+        bestOdds = homeOdds;
+        pickType = "fav";
+      } else if(awayOdds < homeOdds && awayOdds < drawOdds) {
+        bestPick = m.away + " ML";
+        bestOdds = awayOdds;
+        pickType = "fav";
+      } else {
+        // Very close — check if draw has value (odds dropping)
+        var drawMove = m.movements && m.movements.h2h_draw;
+        if(drawMove && drawMove.direction === "down" && Math.abs(drawMove.pct_change) >= 0.8) {
+          bestPick = "Empate";
+          bestOdds = drawOdds;
+          pickType = "draw";
+        } else if(homeOdds <= awayOdds) {
+          bestPick = m.home + " ML";
+          bestOdds = homeOdds;
+          pickType = "fav";
+        } else {
+          bestPick = m.away + " ML";
+          bestOdds = awayOdds;
+          pickType = "fav";
         }
-      });
-      if(bestKey) {
-        var mv = m.movements[bestKey];
-        if(bestKey === "h2h_home") bestPick = m.home + " ML";
-        else if(bestKey === "h2h_away") bestPick = m.away + " ML";
-        else if(bestKey === "h2h_draw") bestPick = "Empate";
-        else if(bestKey === "total_over") bestPick = "Over " + (m.total_point || "2.5");
-        else if(bestKey === "total_under") bestPick = "Under " + (m.total_point || "2.5");
-        else bestPick = mv.label + " (" + m.home + ")";
       }
+      // Confidence: strong fav (<1.6) = high, medium fav (1.6-2.2) = medium
+      var conf = bestOdds < 1.6 ? "high" : bestOdds < 2.2 ? "medium" : "low";
+      return {m: m, pick: bestPick, odds: bestOdds, conf: conf, type: pickType, movePct: Math.abs(m.biggest_move.pct_change)};
+    });
+    // Sort: high confidence first, then by movement size
+    scored.sort(function(a,b) {
+      var ca = a.conf === "high" ? 3 : a.conf === "medium" ? 2 : 1;
+      var cb = b.conf === "high" ? 3 : b.conf === "medium" ? 2 : 1;
+      if(ca !== cb) return cb - ca;
+      return b.movePct - a.movePct;
+    });
+    // Max 1 draw pick, max 4 total
+    var drawCount = 0;
+    scored.forEach(function(s) {
+      if(window._lineTicketPicks.length >= 4) return;
+      if(s.type === "draw") {
+        if(drawCount >= 1) return;
+        drawCount++;
+      }
+      if(s.conf === "low") return; // skip weak picks
       window._lineTicketPicks.push({
-        game_key: m.game_key,
-        pick: bestPick,
-        home: m.home,
-        away: m.away,
-        sport: m.sport
+        game_key: s.m.game_key,
+        pick: s.pick,
+        home: s.m.home,
+        away: s.m.away,
+        sport: s.m.sport
       });
     });
   }
