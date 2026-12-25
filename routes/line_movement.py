@@ -539,9 +539,18 @@ def _build_auto_tickets(movements):
             draw_dropping = draw_move.get("direction") == "down" if draw_move else False
             draw_prob = round(1 / h_draw * 100, 1) if h_draw and h_draw < 99 else 0
 
+            # Total (over/under) data
+            total_pt = last_snapshot.get("total_point")
+            total_over_odds = co.get("h2h_home") and last_snapshot.get("total_over")  # just check it exists
+            total_over_odds = last_snapshot.get("total_over") or 99
+            total_under_odds = last_snapshot.get("total_under") or 99
+
             scored.append({
                 "game": g,
                 "commence_time": g.get("commence_time", ""),
+                "total_point": total_pt,
+                "total_over_odds": total_over_odds,
+                "total_under_odds": total_under_odds,
                 "fav_pick": fav_pick,
                 "fav_odds": round(fav_odds, 3),
                 "fav_prob": fav_prob,
@@ -661,9 +670,70 @@ def _build_auto_tickets(movements):
                 "combined_odds": round(combined, 2)
             })
 
+        # --- TICKET 4: GOLES (Over 2.5 where Over is favored) ---
+        goles_picks = []
+        for s in scored:
+            tp = s.get("total_point")
+            to_odds = s.get("total_over_odds", 99)
+            tu_odds = s.get("total_under_odds", 99)
+            if tp and to_odds < tu_odds and to_odds < 2.1 and len(goles_picks) < 4:
+                goles_picks.append({
+                    "pick": f"Over {tp}",
+                    "game": f"{s['home']} vs {s['away']}",
+                    "odds": round(to_odds, 3),
+                    "prob": round(1 / to_odds * 100, 1) if to_odds > 0 else 0,
+                    "home": s["home"],
+                    "away": s["away"],
+                    "start_time": s["commence_time"]
+                })
+
+        if len(goles_picks) >= 2:
+            combined = 1
+            for p in goles_picks:
+                combined *= p["odds"]
+            tickets.append({
+                "name": f"{label} Goles",
+                "sport": sport,
+                "type": "goles",
+                "desc": f"Over en partidos donde el mercado favorece goles en {label}",
+                "picks": goles_picks,
+                "combined_odds": round(combined, 2)
+            })
+
+        # --- TICKET 5: UNDER (Under where Under is favored — defensive games) ---
+        under_picks = []
+        for s in scored:
+            tp = s.get("total_point")
+            to_odds = s.get("total_over_odds", 99)
+            tu_odds = s.get("total_under_odds", 99)
+            if tp and tu_odds < to_odds and tu_odds < 2.1 and len(under_picks) < 4:
+                under_picks.append({
+                    "pick": f"Under {tp}",
+                    "game": f"{s['home']} vs {s['away']}",
+                    "odds": round(tu_odds, 3),
+                    "prob": round(1 / tu_odds * 100, 1) if tu_odds > 0 else 0,
+                    "home": s["home"],
+                    "away": s["away"],
+                    "start_time": s["commence_time"]
+                })
+
+        if len(under_picks) >= 2:
+            combined = 1
+            for p in under_picks:
+                combined *= p["odds"]
+            tickets.append({
+                "name": f"{label} Defensivo",
+                "sport": sport,
+                "type": "under",
+                "desc": f"Under en partidos defensivos de {label}",
+                "picks": under_picks,
+                "combined_odds": round(combined, 2)
+            })
+
     # Sort: futbol first
     sport_order = ["premier","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"]
-    tickets.sort(key=lambda t: (sport_order.index(t["sport"]) if t["sport"] in sport_order else 99, ["safe","value","risk"].index(t["type"]) if t["type"] in ["safe","value","risk"] else 99))
+    type_order = ["safe","value","goles","under","risk"]
+    tickets.sort(key=lambda t: (sport_order.index(t["sport"]) if t["sport"] in sport_order else 99, type_order.index(t["type"]) if t["type"] in type_order else 99))
 
     return tickets
 
