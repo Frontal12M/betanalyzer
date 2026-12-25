@@ -236,7 +236,7 @@ async function loadCalendar(mode){
   }
   // Render leagues first, then fetch odds
   function renderLeagues(oddsData) {
-    leaguesEl.innerHTML=data.leagues.map(league=>{
+    var rendered=data.leagues.map(league=>{
       var lo = oddsData[league.id] || {};
       var games=league.games.map(g=>{
         var time=new Date(g.time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
