@@ -73,6 +73,9 @@
     <a class="sidebar-link" data-view="futbol-value" onclick="switchView('futbol-value')">
       <span class="sidebar-icon">💎</span> Value Bets
     </a>
+    <a class="sidebar-link" data-view="line-movement" onclick="switchView('line-movement')">
+      <span class="sidebar-icon">📈</span> Mov. Línea
+    </a>
     <a class="sidebar-link" data-view="standings" onclick="switchView('standings')">
       <span class="sidebar-icon">🏆</span> Standings
     </a>
@@ -292,6 +295,19 @@
       <span class="badge badge-green">IA</span>
     </div>
     <div id="valueBetsContent"></div>
+  </div>
+
+  <!-- LINE MOVEMENT -->
+  <div class="view" id="view-line-movement">
+    <div class="view-header">
+      <h1>Movimiento de Línea</h1>
+      <span class="badge badge-green">SHARPS</span>
+    </div>
+    <div style="padding:0 24px 12px;">
+      <button class="btn-refresh" onclick="takeOddsSnapshot()" style="margin-right:8px;">📸 Tomar Snapshot</button>
+      <button class="btn-refresh" onclick="loadLineMovements()">🔄 Actualizar</button>
+    </div>
+    <div id="lineMovementContent"></div>
   </div>
 
   <!-- STANDINGS -->

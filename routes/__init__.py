@@ -14,6 +14,7 @@ def register_blueprints(app):
     from routes.props import bp as props_bp
     from routes.team_form import bp as team_form_bp
     from routes.stats import bp as stats_bp
+    from routes.line_movement import bp as line_movement_bp
 
     app.register_blueprint(main_bp)
     app.register_blueprint(live_bp)
@@ -27,3 +28,4 @@ def register_blueprints(app):
     app.register_blueprint(props_bp)
     app.register_blueprint(team_form_bp)
     app.register_blueprint(stats_bp)
+    app.register_blueprint(line_movement_bp)

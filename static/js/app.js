@@ -73,6 +73,7 @@ function switchView(view){
   else if(view==="futbol-senales")loadSenales();
   else if(view==="futbol-value")loadValueBets();
   else if(view==="standings")loadStandings();
+  else if(view==="line-movement")loadLineMovements();
   else if(view==="tracker")loadTracker();
   else if(view==="bot")loadBot();
   else if(view==="team-form"){/* search ready */}
@@ -2748,3 +2749,153 @@ async function saveFullTicket(){
   }
 }
 function round2(n){return Math.round(n*100)/100;}
+
+// ============ LINE MOVEMENT ============
+async function takeOddsSnapshot() {
+  var el = document.getElementById("lineMovementContent");
+  if(el) el.innerHTML = '<div class="loading"><div class="spinner"></div><p>Tomando snapshot de odds...</p></div>';
+  var data = await fetch("/api/line-movement/snapshot", {method:"POST"}).then(function(r){return r.json()}).catch(function(){return null});
+  if(data) {
+    if(el) el.innerHTML = '<p style="color:var(--accent);text-align:center;padding:20px;">Snapshot tomado: ' + data.new_snapshots + ' juegos capturados, ' + data.total_games + ' total trackeados</p>';
+    setTimeout(loadLineMovements, 1500);
+  }
+}
+
+async function loadLineMovements() {
+  var el = document.getElementById("lineMovementContent");
+  if(!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  var data = await api("/api/line-movement");
+  if(!data || !data.movements || !data.movements.length) {
+    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2);">' +
+      '<p style="font-size:18px;margin-bottom:12px;">Sin datos de movimiento todavia</p>' +
+      '<p style="font-size:13px;">Haz click en "Tomar Snapshot" para capturar los momios actuales.<br>Toma otro snapshot en 30-60 minutos para ver como se mueven las lineas.</p>' +
+      '<p style="font-size:13px;margin-top:12px;color:var(--text3);">El sistema tambien toma snapshots automaticos cada 30 minutos.</p></div>';
+    return;
+  }
+  
+  var html = '<div style="padding:0 24px;">';
+  html += '<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;">';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Juegos Trackeados</span><div style="font-size:24px;font-weight:800;color:var(--text);">' + data.total_games_tracked + '</div></div>';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:12px 20px;"><span style="color:var(--text2);font-size:12px;">Movimientos Fuertes</span><div style="font-size:24px;font-weight:800;color:var(--danger);">' + data.significant_moves + '</div></div>';
+  html += '</div>';
+  
+  // Sharp alerts first
+  var sharps = data.movements.filter(function(m){return m.is_sharp});
+  if(sharps.length) {
+    html += '<div style="background:linear-gradient(135deg,rgba(255,76,76,0.1),rgba(255,159,67,0.1));border:1px solid rgba(255,76,76,0.3);border-radius:12px;padding:16px;margin-bottom:16px;">';
+    html += '<h3 style="color:var(--danger);margin-bottom:12px;">🚨 Alertas Sharp Money (' + sharps.length + ')</h3>';
+    sharps.forEach(function(m) {
+      var biggest = m.biggest_move;
+      var arrow = biggest.direction === "down" ? "↘️" : "↗️";
+      var color = biggest.direction === "down" ? "var(--accent)" : "var(--danger)";
+      html += '<div style="background:var(--surface);border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;">';
+      html += '<div><strong style="color:var(--text);">' + m.home + ' vs ' + m.away + '</strong>';
+      html += '<div style="font-size:12px;color:var(--text2);">' + m.sport.toUpperCase() + ' · ' + new Date(m.commence_time).toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"}) + ' ' + new Date(m.commence_time).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}) + '</div></div>';
+      html += '<div style="text-align:right;">';
+      if(m.sharp_side) {
+        html += '<div style="font-size:14px;font-weight:700;color:' + color + ';">' + arrow + ' Sharps en ' + m.sharp_side + '</div>';
+      }
+      html += '<div style="font-size:12px;color:var(--text2);">' + biggest.open + ' → ' + biggest.current + ' (' + (biggest.pct_change > 0 ? '+' : '') + biggest.pct_change + '%)</div>';
+      html += '</div></div></div>';
+    });
+    html += '</div>';
+  }
+  
+  // All movements
+  html += '<h3 style="color:var(--text);margin-bottom:12px;">Todos los Movimientos</h3>';
+  data.movements.forEach(function(m) {
+    var biggest = m.biggest_move;
+    var arrow = biggest.direction === "down" ? "↘️" : "↗️";
+    var borderColor = m.is_sharp ? "var(--danger)" : "var(--border)";
+    html += '<div style="background:var(--surface);border:1px solid ' + borderColor + ';border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;" onclick="showGameLineHistory(\'' + m.game_key + '\')">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+    html += '<div><strong>' + m.home + ' vs ' + m.away + '</strong>';
+    html += '<span style="font-size:11px;color:var(--text3);margin-left:8px;">' + m.sport.toUpperCase() + '</span></div>';
+    html += '<span style="font-size:11px;color:var(--text3);">' + m.total_snapshots + ' snapshots</span></div>';
+    
+    // Show all movements
+    var keys = Object.keys(m.movements);
+    html += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
+    keys.forEach(function(k) {
+      var mv = m.movements[k];
+      var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
+      var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
+      var arr = mv.direction === "down" ? "▼" : "▲";
+      html += '<div style="background:' + bg + ';border-radius:6px;padding:4px 10px;font-size:12px;">';
+      html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
+      html += '<span style="color:' + c + ';font-weight:700;">' + mv.open + ' → ' + mv.current + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
+      html += '</div>';
+    });
+    html += '</div></div>';
+  });
+  
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+async function showGameLineHistory(gameKey) {
+  var data = await api("/api/line-movement/" + gameKey);
+  if(!data || !data.timeline) return;
+  
+  var overlay = document.getElementById("match-detail-overlay");
+  if(!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "match-detail-overlay";
+    overlay.className = "match-detail-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = "flex";
+  
+  var t = data.timeline;
+  var h = '<div class="match-detail-panel" style="max-width:700px;">';
+  h += '<button class="match-detail-close" onclick="document.getElementById(\'match-detail-overlay\').style.display=\'none\';document.body.style.overflow=\'\'">\u2715</button>';
+  h += '<div style="padding:20px;">';
+  h += '<h2 style="color:var(--accent);margin-bottom:4px;">📈 ' + data.home + ' vs ' + data.away + '</h2>';
+  h += '<p style="color:var(--text2);font-size:13px;margin-bottom:16px;">' + data.sport.toUpperCase() + ' · ' + new Date(data.commence_time).toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"}) + ' · ' + data.total_snapshots + ' snapshots</p>';
+  
+  // Table of snapshots
+  h += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">';
+  h += '<tr style="border-bottom:2px solid var(--border);">';
+  h += '<th style="padding:8px;text-align:left;color:var(--text2);">Hora</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--accent);">Local</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--text2);">Empate</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--danger);">Visita</th>';
+  h += '<th style="padding:8px;text-align:center;color:#ff9f43;">Over</th>';
+  h += '<th style="padding:8px;text-align:center;color:#a29bfe;">Under</th>';
+  h += '</tr>';
+  
+  for(var i=0; i<t.timestamps.length; i++) {
+    var time = new Date(t.timestamps[i]).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+    var date = new Date(t.timestamps[i]).toLocaleDateString("es-MX",{day:"numeric",month:"short"});
+    
+    // Highlight changes from previous
+    function cellStyle(arr, idx) {
+      if(idx === 0 || !arr[idx] || !arr[idx-1]) return "";
+      if(arr[idx] < arr[idx-1]) return "color:var(--accent);font-weight:700;";
+      if(arr[idx] > arr[idx-1]) return "color:var(--danger);font-weight:700;";
+      return "";
+    }
+    
+    h += '<tr style="border-bottom:1px solid var(--border);">';
+    h += '<td style="padding:6px 8px;color:var(--text2);">' + date + ' ' + time + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_home,i) + '">' + (t.h2h_home[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_draw,i) + '">' + (t.h2h_draw[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_away,i) + '">' + (t.h2h_away[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.total_over,i) + '">' + (t.total_over[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.total_under,i) + '">' + (t.total_under[i]||'-') + '</td>';
+    h += '</tr>';
+  }
+  h += '</table></div>';
+  
+  // Legend
+  h += '<div style="margin-top:12px;font-size:11px;color:var(--text3);">';
+  h += '<span style="color:var(--accent);">▼ Verde = odds bajando (dinero entrando)</span> · ';
+  h += '<span style="color:var(--danger);">▲ Rojo = odds subiendo</span>';
+  h += '</div>';
+  
+  h += '</div></div>';
+  overlay.innerHTML = h;
+  document.body.style.overflow = "hidden";
+}

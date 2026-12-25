@@ -104,9 +104,29 @@ def auto_resolve_loop():
             print(f"[Auto-resolve error] {e}")
 
 
+def odds_snapshot_loop():
+    """Background thread that takes odds snapshots every 30 minutes for line movement tracking"""
+    import time as _time
+    while True:
+        _time.sleep(1800)  # 30 minutes
+        try:
+            with app.app_context():
+                from routes.line_movement import take_snapshot
+                with app.test_request_context():
+                    result = take_snapshot()
+                    print(f"[Line Movement] Snapshot taken")
+        except Exception as e:
+            print(f"[Line Movement error] {e}")
+
+
 if __name__ == "__main__":
     resolver = threading.Thread(target=auto_resolve_loop, daemon=True)
     resolver.start()
     print("[BetIQ MX v6.0] Auto-resolver iniciado (cada 2 min)")
+
+    odds_tracker = threading.Thread(target=odds_snapshot_loop, daemon=True)
+    odds_tracker.start()
+    print("[BetIQ MX v6.0] Line Movement tracker iniciado (cada 30 min)")
+
     print("[BetIQ MX v6.0] Modular architecture loaded")
     app.run(host="0.0.0.0", port=PORT, debug=True)
