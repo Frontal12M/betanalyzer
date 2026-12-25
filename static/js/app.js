@@ -2815,19 +2815,29 @@ async function loadLineMovements() {
     html += '<span style="font-size:11px;color:var(--text3);margin-left:8px;">' + m.sport.toUpperCase() + '</span></div>';
     html += '<span style="font-size:11px;color:var(--text3);">' + m.total_snapshots + ' snapshots</span></div>';
     
-    // Show all movements
+    // Show movements or current odds
     var keys = Object.keys(m.movements);
     html += '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
-    keys.forEach(function(k) {
-      var mv = m.movements[k];
-      var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
-      var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
-      var arr = mv.direction === "down" ? "▼" : "▲";
-      html += '<div style="background:' + bg + ';border-radius:6px;padding:4px 10px;font-size:12px;">';
-      html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
-      html += '<span style="color:' + c + ';font-weight:700;">' + mv.open + ' → ' + mv.current + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
-      html += '</div>';
-    });
+    if(keys.length) {
+      keys.forEach(function(k) {
+        var mv = m.movements[k];
+        var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
+        var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
+        var arr = mv.direction === "down" ? "\u25BC" : "\u25B2";
+        html += '<div style="background:' + bg + ';border-radius:6px;padding:4px 10px;font-size:12px;">';
+        html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
+        html += '<span style="color:' + c + ';font-weight:700;">' + mv.open + ' \u2192 ' + mv.current + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
+        html += '</div>';
+      });
+    } else if(m.current_odds) {
+      var co = m.current_odds;
+      if(co.h2h_home) html += '<div style="background:rgba(0,212,170,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">1</span> <span style="color:var(--accent);font-weight:700;">' + co.h2h_home + '</span></div>';
+      if(co.h2h_draw) html += '<div style="background:rgba(255,255,255,0.05);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">X</span> <span style="font-weight:700;">' + co.h2h_draw + '</span></div>';
+      if(co.h2h_away) html += '<div style="background:rgba(255,76,76,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">2</span> <span style="color:var(--danger);font-weight:700;">' + co.h2h_away + '</span></div>';
+      if(co.total_over) html += '<div style="background:rgba(255,159,67,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">O' + (m.total_point||'2.5') + '</span> <span style="color:#ff9f43;font-weight:700;">' + co.total_over + '</span></div>';
+      if(co.total_under) html += '<div style="background:rgba(162,155,254,0.08);border-radius:6px;padding:4px 10px;font-size:12px;"><span style="color:var(--text2);">U' + (m.total_point||'2.5') + '</span> <span style="color:#a29bfe;font-weight:700;">' + co.total_under + '</span></div>';
+      html += '<div style="font-size:10px;color:var(--text3);width:100%;margin-top:4px;">\u23F3 Esperando siguiente snapshot para detectar movimiento...</div>';
+    }
     html += '</div></div>';
   });
   

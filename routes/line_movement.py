@@ -162,7 +162,7 @@ def get_line_movements():
 
     for gk, game_data in history["snapshots"].items():
         odds_list = game_data.get("odds", [])
-        if len(odds_list) < 2:
+        if not odds_list:
             continue
 
         first = odds_list[0]
