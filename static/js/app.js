@@ -3019,8 +3019,8 @@ async function loadComboTickets(sportFilter) {
   }
   window._comboTickets = data.combos;
   var html = '';
-  var typeColors = {combo_safe:"#00d4aa",combo_value:"#ff9f43"};
-  var typeLabels = {combo_safe:"SEGURO",combo_value:"VALUE"};
+  var typeColors = {boost_safe:"#00d4aa",boost_value:"#ff9f43",boost_stars:"#a29bfe",boost_upset:"#ff6b6b"};
+  var typeLabels = {boost_safe:"SEGURO",boost_value:"VALUE",boost_stars:"ESTRELLAS",boost_upset:"UPSET"};
   data.combos.forEach(function(tk, idx) {
     var color = typeColors[tk.type] || "#4dabf7";
     var label = typeLabels[tk.type] || "COMBO";

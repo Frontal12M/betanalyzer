@@ -701,9 +701,12 @@ def _build_auto_tickets(movements):
 """Combo tickets — ML + Player Props in one parlay."""
 
 
+"""Play Boosts style combo tickets — ML + Player Props with specific player names."""
+
+
 @bp.route("/api/line-movement/combo-tickets")
 def get_combo_tickets():
-    """Generate combo tickets: ML + Player Props for upcoming games."""
+    """Generate Play Boosts style combo tickets: ML + Player Props for upcoming games."""
     from routes.props import PROP_MARKETS, PROP_MARKETS_FUTBOL, FUTBOL_ODDS_SPORTS
 
     sport_filter = request.args.get("sport", "all")
@@ -730,38 +733,44 @@ def get_combo_tickets():
                         "commence_time": game_data["commence_time"],
                         "h2h_home": last.get("h2h_home"),
                         "h2h_away": last.get("h2h_away"),
+                        "h2h_draw": last.get("h2h_draw"),
                         "total_point": last.get("total_point"),
                     })
         except:
             continue
 
-    # Sort by time, take first 6
     upcoming_games.sort(key=lambda x: x["commence_time"])
-    upcoming_games = upcoming_games[:6]
+    upcoming_games = upcoming_games[:8]
 
     if not upcoming_games:
         return jsonify({"combos": [], "message": "No hay juegos proximos con datos"})
 
     sport_labels = {
-        "premier": "Premier", "laliga": "La Liga", "ligamx": "Liga MX",
-        "champions": "Champions", "nba": "NBA", "nfl": "NFL", "nhl": "NHL"
+        "premier": "Premier League", "laliga": "La Liga", "ligamx": "Liga MX",
+        "champions": "Champions League", "copadelrey": "Copa del Rey",
+        "bundesliga": "Bundesliga", "seriea": "Serie A", "ligue1": "Ligue 1",
+        "nba": "NBA", "nfl": "NFL", "nhl": "NHL"
     }
 
     for game in upcoming_games:
         sport = game["sport"]
         sport_label = sport_labels.get(sport, sport.upper())
 
-        # Determine favorite
+        # Determine favorite and underdog
         h_home = game.get("h2h_home") or 99
         h_away = game.get("h2h_away") or 99
+        h_draw = game.get("h2h_draw") or 99
+
         if h_home < h_away:
             fav_name = game["home"]
             fav_odds = h_home
-            fav_pick = f"{game['home']} ML"
+            dog_name = game["away"]
+            dog_odds = h_away
         else:
             fav_name = game["away"]
             fav_odds = h_away
-            fav_pick = f"{game['away']} ML"
+            dog_name = game["home"]
+            dog_odds = h_home
 
         fav_prob = round(1 / fav_odds * 100, 1) if fav_odds > 0 else 0
 
@@ -772,17 +781,24 @@ def get_combo_tickets():
 
         # Fetch events to find the event_id
         try:
-            resp = requests.get(
-                f"{ODDS_API_BASE}/sports/{odds_sport_key}/events",
-                params={"apiKey": ODDS_API_KEY},
-                timeout=10
-            )
-            track_api("odds_api")
-            if resp.status_code != 200:
-                continue
+            cache_key_ev = f"events_{sport}"
+            cached_events = get_cached(cache_key_ev, 300)
+            if cached_events:
+                events_list = cached_events
+            else:
+                resp = requests.get(
+                    f"{ODDS_API_BASE}/sports/{odds_sport_key}/events",
+                    params={"apiKey": ODDS_API_KEY},
+                    timeout=10
+                )
+                track_api("odds_api")
+                if resp.status_code != 200:
+                    continue
+                events_list = resp.json()
+                set_cache(cache_key_ev, events_list)
 
             event_id = None
-            for ev in resp.json():
+            for ev in events_list:
                 eh = ev.get("home_team", "").lower()
                 ea = ev.get("away_team", "").lower()
                 gh = game["home"].lower()
@@ -803,137 +819,193 @@ def get_combo_tickets():
             if not markets_dict:
                 continue
 
-            market_keys = ",".join(markets_dict.keys())
-            resp = requests.get(
-                f"{ODDS_API_BASE}/sports/{odds_sport_key}/events/{event_id}/odds",
-                params={
-                    "apiKey": ODDS_API_KEY,
-                    "regions": "us",
-                    "markets": market_keys,
-                    "oddsFormat": "decimal"
-                },
-                timeout=15
-            )
-            track_api("odds_api")
-            if resp.status_code != 200:
+            # Cache props per event
+            cache_key_props = f"combo_props_{event_id}"
+            cached_props = get_cached(cache_key_props, 300)
+
+            if cached_props:
+                all_props = cached_props
+            else:
+                market_keys = ",".join(markets_dict.keys())
+                resp = requests.get(
+                    f"{ODDS_API_BASE}/sports/{odds_sport_key}/events/{event_id}/odds",
+                    params={
+                        "apiKey": ODDS_API_KEY,
+                        "regions": "us",
+                        "markets": market_keys,
+                        "oddsFormat": "decimal"
+                    },
+                    timeout=15
+                )
+                track_api("odds_api")
+                if resp.status_code != 200:
+                    continue
+
+                data = resp.json()
+                bookmakers = data.get("bookmakers", [])
+
+                # Collect all props
+                all_props = []
+                for bk in bookmakers:
+                    for mkt in bk.get("markets", []):
+                        mkt_key = mkt.get("key", "")
+                        mkt_label = markets_dict.get(mkt_key, mkt_key)
+                        for outcome in mkt.get("outcomes", []):
+                            if outcome.get("name") not in ("Over", "Yes"):
+                                continue
+                            player = outcome.get("description", "")
+                            price = outcome.get("price", 0)
+                            point = outcome.get("point")
+                            if not player or price <= 1:
+                                continue
+
+                            # Check if already exists, keep best odds
+                            prop_id = f"{player}_{mkt_key}_{point}"
+                            existing = None
+                            for p in all_props:
+                                if p["id"] == prop_id:
+                                    existing = p
+                                    break
+                            if existing:
+                                if price > existing["odds"]:
+                                    existing["odds"] = round(price, 3)
+                            else:
+                                all_props.append({
+                                    "id": prop_id,
+                                    "player": player,
+                                    "market": mkt_label,
+                                    "market_key": mkt_key,
+                                    "line": point,
+                                    "odds": round(price, 3),
+                                    "prob": round(1 / price * 100, 1) if price > 0 else 0,
+                                })
+
+                set_cache(cache_key_props, all_props)
+
+            if not all_props:
                 continue
 
-            data = resp.json()
-            bookmakers = data.get("bookmakers", [])
+            # Sort by probability (safest first)
+            all_props.sort(key=lambda x: x["odds"])
 
-            # Collect best props
-            props = {}
-            for bk in bookmakers:
-                for mkt in bk.get("markets", []):
-                    mkt_key = mkt.get("key", "")
-                    mkt_label = markets_dict.get(mkt_key, mkt_key)
-                    for outcome in mkt.get("outcomes", []):
-                        if outcome.get("name") not in ("Over", "Yes"):
-                            continue
-                        player = outcome.get("description", "")
-                        price = outcome.get("price", 0)
-                        point = outcome.get("point")
-                        if not player or price <= 1:
-                            continue
+            # ===== BUILD PLAY BOOSTS STYLE COMBOS =====
 
-                        prop_id = f"{player}_{mkt_key}_{point}"
-                        if prop_id not in props or price > props[prop_id]["odds"]:
-                            props[prop_id] = {
-                                "player": player,
-                                "market": mkt_label,
-                                "market_key": mkt_key,
-                                "line": point,
-                                "odds": round(price, 3),
-                                "prob": round(1 / price * 100, 1) if price > 0 else 0,
-                            }
+            match_label = f"{game['home']} vs {game['away']}"
+            base_info = {
+                "sport": sport,
+                "sport_label": sport_label,
+                "home": game["home"],
+                "away": game["away"],
+                "start_time": game["commence_time"],
+            }
 
-            if not props:
-                continue
-
-            # Sort props by probability (safest first)
-            sorted_props = sorted(props.values(), key=lambda x: x["odds"])
-
-            # Build combo tickets for this game
-            # COMBO 1: Seguro — ML + safest prop
-            safe_props = [p for p in sorted_props if p["odds"] < 1.8 and p["prob"] >= 55]
+            # --- BOOST 1: Fav Gana + Best Player Stat (safest combo) ---
+            safe_props = [p for p in all_props if p["odds"] < 1.6 and p["prob"] >= 60]
             if safe_props and fav_prob >= 50:
-                picks = [
-                    {
-                        "pick": fav_pick,
-                        "odds": round(fav_odds, 3),
-                        "type": "ML",
-                        "prob": fav_prob
-                    }
-                ]
-                # Add 1-2 safest props
-                for p in safe_props[:2]:
-                    line_str = f" {p['line']}+" if p['line'] else ""
-                    picks.append({
-                        "pick": f"{p['player']} {p['market']}{line_str}",
-                        "odds": p["odds"],
-                        "type": "prop",
-                        "prob": p["prob"]
-                    })
-
-                combined = 1
-                for pk in picks:
-                    combined *= pk["odds"]
-
+                best_prop = safe_props[0]
+                line_str = f" {best_prop['line']}+" if best_prop['line'] else ""
+                combo_odds = round(fav_odds * best_prop["odds"], 2)
                 combos.append({
-                    "name": f"{sport_label}: {game['home']} vs {game['away']}",
-                    "sport": sport,
-                    "type": "combo_safe",
-                    "desc": f"ML + Props seguros",
-                    "home": game["home"],
-                    "away": game["away"],
-                    "start_time": game["commence_time"],
-                    "picks": picks,
-                    "combined_odds": round(combined, 2)
+                    **base_info,
+                    "name": f"{fav_name} Gana + {best_prop['player']} {best_prop['market']}{line_str}",
+                    "type": "boost_safe",
+                    "desc": f"{sport_label} · {match_label}",
+                    "picks": [
+                        {"pick": f"{fav_name} Gana", "odds": round(fav_odds, 3), "type": "ML", "prob": fav_prob},
+                        {"pick": f"{best_prop['player']} {best_prop['market']}{line_str}", "odds": best_prop["odds"], "type": "prop", "prob": best_prop["prob"]},
+                    ],
+                    "combined_odds": combo_odds,
+                    "boost_style": True,
                 })
 
-            # COMBO 2: Value — ML + medium risk prop
-            value_props = [p for p in sorted_props if 1.5 <= p["odds"] <= 3.0]
-            if value_props and fav_prob >= 45:
-                picks = [
-                    {
-                        "pick": fav_pick,
-                        "odds": round(fav_odds, 3),
-                        "type": "ML",
-                        "prob": fav_prob
-                    }
-                ]
-                added_markets = set()
-                for p in value_props:
-                    if p["market_key"] not in added_markets and len(picks) < 4:
-                        line_str = f" {p['line']}+" if p['line'] else ""
-                        picks.append({
-                            "pick": f"{p['player']} {p['market']}{line_str}",
-                            "odds": p["odds"],
-                            "type": "prop",
-                            "prob": p["prob"]
-                        })
-                        added_markets.add(p["market_key"])
+            # --- BOOST 2: Fav Gana + 2 Player Props (medium risk) ---
+            medium_props = [p for p in all_props if 1.3 <= p["odds"] <= 2.5]
+            # Pick props from different markets for variety
+            used_markets = set()
+            selected_props = []
+            for p in medium_props:
+                if p["market_key"] not in used_markets and len(selected_props) < 2:
+                    selected_props.append(p)
+                    used_markets.add(p["market_key"])
 
-                if len(picks) >= 3:
-                    combined = 1
-                    for pk in picks:
-                        combined *= pk["odds"]
+            if len(selected_props) >= 2 and fav_prob >= 45:
+                picks = [{"pick": f"{fav_name} Gana", "odds": round(fav_odds, 3), "type": "ML", "prob": fav_prob}]
+                name_parts = [f"{fav_name} Gana"]
+                for sp in selected_props:
+                    line_str = f" {sp['line']}+" if sp['line'] else ""
+                    picks.append({"pick": f"{sp['player']} {sp['market']}{line_str}", "odds": sp["odds"], "type": "prop", "prob": sp["prob"]})
+                    name_parts.append(f"{sp['player']} {sp['market']}{line_str}")
 
+                combo_odds = round(fav_odds * selected_props[0]["odds"] * selected_props[1]["odds"], 2)
+                combos.append({
+                    **base_info,
+                    "name": " + ".join(name_parts),
+                    "type": "boost_value",
+                    "desc": f"{sport_label} · {match_label}",
+                    "picks": picks,
+                    "combined_odds": combo_odds,
+                    "boost_style": True,
+                })
+
+            # --- BOOST 3: Star Players combo (no ML, just props) ---
+            star_props = [p for p in all_props if 1.5 <= p["odds"] <= 3.0]
+            used_players = set()
+            star_picks = []
+            for p in star_props:
+                if p["player"] not in used_players and len(star_picks) < 3:
+                    star_picks.append(p)
+                    used_players.add(p["player"])
+
+            if len(star_picks) >= 2:
+                picks = []
+                name_parts = []
+                for sp in star_picks:
+                    line_str = f" {sp['line']}+" if sp['line'] else ""
+                    picks.append({"pick": f"{sp['player']} {sp['market']}{line_str}", "odds": sp["odds"], "type": "prop", "prob": sp["prob"]})
+                    name_parts.append(f"{sp['player']} {sp['market']}{line_str}")
+
+                combo_odds = 1
+                for pk in picks:
+                    combo_odds *= pk["odds"]
+                combo_odds = round(combo_odds, 2)
+
+                combos.append({
+                    **base_info,
+                    "name": " + ".join(name_parts),
+                    "type": "boost_stars",
+                    "desc": f"{sport_label} · Solo jugadores · {match_label}",
+                    "picks": picks,
+                    "combined_odds": combo_odds,
+                    "boost_style": True,
+                })
+
+            # --- BOOST 4: Upset combo (underdog + props, high payout) ---
+            if dog_odds <= 4.0:
+                upset_props = [p for p in all_props if 1.3 <= p["odds"] <= 2.0]
+                if upset_props:
+                    best_upset = upset_props[0]
+                    line_str = f" {best_upset['line']}+" if best_upset['line'] else ""
+                    combo_odds = round(dog_odds * best_upset["odds"], 2)
                     combos.append({
-                        "name": f"{sport_label}: {game['home']} vs {game['away']}",
-                        "sport": sport,
-                        "type": "combo_value",
-                        "desc": f"ML + Props variados — mayor pago",
-                        "home": game["home"],
-                        "away": game["away"],
-                        "start_time": game["commence_time"],
-                        "picks": picks,
-                        "combined_odds": round(combined, 2)
+                        **base_info,
+                        "name": f"{dog_name} Gana + {best_upset['player']} {best_upset['market']}{line_str}",
+                        "type": "boost_upset",
+                        "desc": f"{sport_label} · Upset · {match_label}",
+                        "picks": [
+                            {"pick": f"{dog_name} Gana", "odds": round(dog_odds, 3), "type": "ML", "prob": round(1/dog_odds*100,1)},
+                            {"pick": f"{best_upset['player']} {best_upset['market']}{line_str}", "odds": best_upset["odds"], "type": "prop", "prob": best_upset["prob"]},
+                        ],
+                        "combined_odds": combo_odds,
+                        "boost_style": True,
                     })
 
         except Exception as e:
-            print(f"[Combo] Error {game['home']} vs {game['away']}: {e}")
+            print(f"[Combo Boost] Error {game['home']} vs {game['away']}: {e}")
             continue
+
+    # Sort: safe first, then value, stars, upset
+    type_order = ["boost_safe", "boost_value", "boost_stars", "boost_upset"]
+    combos.sort(key=lambda c: type_order.index(c["type"]) if c["type"] in type_order else 99)
 
     return jsonify({
         "combos": combos,
