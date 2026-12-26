@@ -196,3 +196,112 @@ def get_fixture_by_teams(home_name, away_name, date=None):
     except:
         pass
     return None
+
+
+def get_player_stats(team_id, season=None):
+    """Get player statistics for a team (goals, assists, cards, minutes)."""
+    from datetime import datetime
+    if not season:
+        now = datetime.now()
+        season = now.year if now.month >= 8 else now.year - 1
+    cache_key = f"player_stats_{team_id}_{season}"
+    cached = get_cached(cache_key, 7200)  # 2 hour cache
+    if cached:
+        return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/players",
+            headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"team": team_id, "season": season}, timeout=15)
+        track_api("sports_api")
+        if resp.status_code == 200:
+            data = resp.json().get("response", [])
+            players = []
+            for p in data:
+                player = p.get("player", {})
+                stats_list = p.get("statistics", [])
+                if not stats_list:
+                    continue
+                # Aggregate stats across all competitions
+                total_goals = 0
+                total_assists = 0
+                total_shots = 0
+                total_shots_on = 0
+                total_minutes = 0
+                total_appearances = 0
+                total_yellows = 0
+                total_reds = 0
+                total_passes = 0
+                total_key_passes = 0
+                position = ""
+                for st in stats_list:
+                    goals = st.get("goals", {})
+                    total_goals += goals.get("total") or 0
+                    total_assists += goals.get("assists") or 0
+                    games = st.get("games", {})
+                    total_minutes += games.get("minutes") or 0
+                    total_appearances += games.get("appearences") or 0
+                    if not position:
+                        position = games.get("position", "")
+                    shots = st.get("shots", {})
+                    total_shots += shots.get("total") or 0
+                    total_shots_on += shots.get("on") or 0
+                    cards = st.get("cards", {})
+                    total_yellows += cards.get("yellow") or 0
+                    total_reds += cards.get("red") or 0
+                    passes = st.get("passes", {})
+                    total_passes += passes.get("total") or 0
+                    total_key_passes += passes.get("key") or 0
+
+                if total_appearances == 0:
+                    continue
+
+                # Calculate per-game averages
+                per_game = total_appearances
+                players.append({
+                    "name": player.get("name", ""),
+                    "firstname": player.get("firstname", ""),
+                    "lastname": player.get("lastname", ""),
+                    "age": player.get("age"),
+                    "photo": player.get("photo", ""),
+                    "position": position,
+                    "appearances": total_appearances,
+                    "minutes": total_minutes,
+                    "goals": total_goals,
+                    "assists": total_assists,
+                    "shots": total_shots,
+                    "shots_on_target": total_shots_on,
+                    "yellow_cards": total_yellows,
+                    "red_cards": total_reds,
+                    "passes": total_passes,
+                    "key_passes": total_key_passes,
+                    "goals_per_game": round(total_goals / per_game, 2) if per_game else 0,
+                    "shots_per_game": round(total_shots / per_game, 1) if per_game else 0,
+                    "goal_probability": min(round(total_goals / per_game * 100, 1), 95) if per_game else 0,
+                })
+            # Sort by goals descending
+            players.sort(key=lambda x: x["goals"], reverse=True)
+            set_cache(cache_key, players)
+            return players
+    except Exception as e:
+        print(f"[Player Stats] Error: {e}")
+    return []
+
+
+def get_fixture_events(fixture_id):
+    """Get events (goals, cards, subs) for a fixture."""
+    cache_key = f"fixture_events_{fixture_id}"
+    cached = get_cached(cache_key, 3600)
+    if cached:
+        return cached
+    try:
+        resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures/events",
+            headers={"x-apisports-key": FOOTBALL_API_KEY},
+            params={"fixture": fixture_id}, timeout=10)
+        track_api("sports_api")
+        if resp.status_code == 200:
+            result = resp.json().get("response", [])
+            set_cache(cache_key, result)
+            return result
+    except:
+        pass
+    return []

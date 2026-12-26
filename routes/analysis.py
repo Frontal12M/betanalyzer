@@ -750,10 +750,127 @@ def generate_full_ticket(home_name, away_name):
                 p["probability"] = max(p["probability"] - 5, 40)
                 p["reasoning"] += f" ⚠️ {key_injured} lesionados."
 
+    # --- PLAYER ANALYSIS ---
+    from services.football_api import get_player_stats
+    home_players = get_player_stats(home_team["id"])
+    away_players = get_player_stats(away_team["id"])
+
+    def analyze_players(players, team_name, max_players=8):
+        """Analyze players and return scorers, assist makers, card risks."""
+        scorers = []
+        assisters = []
+        card_risks = []
+        shot_takers = []
+
+        for p in players[:25]:  # Check top 25 players
+            if p["appearances"] < 3:
+                continue
+            # Goal scorers
+            if p["goals"] > 0 or p["position"] in ("Attacker", "Midfielder"):
+                prob = p["goal_probability"]
+                if p["position"] == "Attacker" and prob < 15:
+                    prob = max(prob, 15)  # Attackers minimum 15%
+                scorers.append({
+                    "name": p["name"],
+                    "position": p["position"],
+                    "goals": p["goals"],
+                    "appearances": p["appearances"],
+                    "goals_per_game": p["goals_per_game"],
+                    "probability": prob,
+                    "photo": p.get("photo", ""),
+                })
+            # Assist makers
+            if p["assists"] > 0:
+                assisters.append({
+                    "name": p["name"],
+                    "assists": p["assists"],
+                    "key_passes": p["key_passes"],
+                    "probability": min(round(p["assists"] / p["appearances"] * 100, 1), 80),
+                })
+            # Card risks
+            if p["yellow_cards"] >= 2:
+                card_prob = min(round(p["yellow_cards"] / p["appearances"] * 100, 1), 70)
+                card_risks.append({
+                    "name": p["name"],
+                    "yellows": p["yellow_cards"],
+                    "reds": p["red_cards"],
+                    "probability": card_prob,
+                })
+            # Shot takers
+            if p["shots_per_game"] >= 1.0:
+                shot_takers.append({
+                    "name": p["name"],
+                    "shots_per_game": p["shots_per_game"],
+                    "shots_on_target": p["shots_on_target"],
+                })
+
+        scorers.sort(key=lambda x: x["probability"], reverse=True)
+        assisters.sort(key=lambda x: x["assists"], reverse=True)
+        card_risks.sort(key=lambda x: x["probability"], reverse=True)
+        shot_takers.sort(key=lambda x: x["shots_per_game"], reverse=True)
+
+        return {
+            "team": team_name,
+            "top_scorers": scorers[:5],
+            "top_assisters": assisters[:3],
+            "card_risks": card_risks[:3],
+            "shot_takers": shot_takers[:3],
+        }
+
+    player_analysis = {
+        "home": analyze_players(home_players, home_team["name"]),
+        "away": analyze_players(away_players, away_team["name"]),
+    }
+
+    # Generate player-based picks
+    player_picks = []
+    all_scorers = []
+    for side in ["home", "away"]:
+        for s in player_analysis[side]["top_scorers"][:3]:
+            all_scorers.append({**s, "team": player_analysis[side]["team"]})
+
+    # Best scorer pick
+    if all_scorers:
+        best = max(all_scorers, key=lambda x: x["probability"])
+        player_picks.append({
+            "pick": f"{best['name']} Anota Gol",
+            "probability": round(best["probability"]),
+            "reasoning": f"{best['goals']} goles en {best['appearances']} partidos ({best['goals_per_game']} por juego)",
+            "market": "anytime_scorer",
+        })
+
+    # Both team scorers combo
+    home_best = player_analysis["home"]["top_scorers"][:1]
+    away_best = player_analysis["away"]["top_scorers"][:1]
+    if home_best and away_best:
+        combo_prob = round(home_best[0]["probability"] * away_best[0]["probability"] / 100, 1)
+        player_picks.append({
+            "pick": f"{home_best[0]['name']} + {away_best[0]['name']} Ambos Anotan",
+            "probability": round(combo_prob),
+            "reasoning": f"Mejores goleadores de cada equipo",
+            "market": "both_score",
+        })
+
+    # Card pick
+    all_cards = []
+    for side in ["home", "away"]:
+        for c in player_analysis[side]["card_risks"][:2]:
+            all_cards.append({**c, "team": player_analysis[side]["team"]})
+    if all_cards:
+        worst = max(all_cards, key=lambda x: x["probability"])
+        player_picks.append({
+            "pick": f"{worst['name']} Recibe Tarjeta",
+            "probability": round(worst["probability"]),
+            "reasoning": f"{worst['yellows']} amarillas en la temporada",
+            "market": "player_card",
+        })
+
     return jsonify({
         "home": {"name": home_team["name"], "logo": home_team.get("logo")},
         "away": {"name": away_team["name"], "logo": away_team.get("logo")},
         "picks": picks,
+        "player_picks": player_picks,
+        "player_analysis": player_analysis,
         "ticket": {
             "picks_count": min(len(picks), 4),
             "combined_probability": combined_prob,

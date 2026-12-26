@@ -2706,6 +2706,94 @@ async function generateFullTicket(){
     html+='</div></div>';
   }
 
+  // ===== PLAYER ANALYSIS =====
+  if(data.player_analysis) {
+    html+='<div style="padding:16px 20px;">';
+    html+='<h3 style="color:var(--accent);margin-bottom:12px;">\u{1F3AF} An\u00e1lisis de Jugadores</h3>';
+    
+    ["home","away"].forEach(function(side) {
+      var pa = data.player_analysis[side];
+      if(!pa) return;
+      
+      html+='<div style="background:var(--surface2);border-radius:10px;padding:12px;margin-bottom:10px;">';
+      html+='<h4 style="color:var(--text);font-size:13px;margin-bottom:10px;">'+pa.team+'</h4>';
+      
+      // Top scorers
+      if(pa.top_scorers && pa.top_scorers.length) {
+        html+='<div style="margin-bottom:10px;">';
+        html+='<div style="font-size:10px;color:var(--accent);text-transform:uppercase;font-weight:700;margin-bottom:6px;">\u26BD Goleadores</div>';
+        pa.top_scorers.forEach(function(s) {
+          var probColor = s.probability >= 40 ? "var(--accent)" : s.probability >= 20 ? "var(--warning)" : "var(--text2)";
+          html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+          html+='<div><strong>'+s.name+'</strong> <span style="color:var(--text2);font-size:10px;">'+s.position+'</span></div>';
+          html+='<div style="display:flex;align-items:center;gap:8px;">';
+          html+='<span style="font-size:10px;color:var(--text2);">'+s.goals+' goles / '+s.appearances+' PJ</span>';
+          html+='<span style="font-family:var(--mono);font-weight:700;font-size:12px;color:'+probColor+';background:'+probColor+'15;padding:2px 6px;border-radius:4px;">'+s.probability+'%</span>';
+          html+='</div></div>';
+        });
+        html+='</div>';
+      }
+      
+      // Top assisters
+      if(pa.top_assisters && pa.top_assisters.length) {
+        html+='<div style="margin-bottom:10px;">';
+        html+='<div style="font-size:10px;color:#ff9f43;text-transform:uppercase;font-weight:700;margin-bottom:6px;">\u{1F3C3} Asistentes</div>';
+        pa.top_assisters.forEach(function(a) {
+          html+='<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;color:var(--text2);">';
+          html+='<span>'+a.name+'</span>';
+          html+='<span style="font-family:var(--mono);">'+a.assists+' asist · '+a.probability+'%</span>';
+          html+='</div>';
+        });
+        html+='</div>';
+      }
+      
+      // Card risks
+      if(pa.card_risks && pa.card_risks.length) {
+        html+='<div style="margin-bottom:10px;">';
+        html+='<div style="font-size:10px;color:var(--danger);text-transform:uppercase;font-weight:700;margin-bottom:6px;">\u{1F7E8} Riesgo Tarjeta</div>';
+        pa.card_risks.forEach(function(c) {
+          html+='<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;color:var(--text2);">';
+          html+='<span>'+c.name+'</span>';
+          html+='<span style="font-family:var(--mono);color:var(--danger);">'+c.yellows+'\u{1F7E8} · '+c.probability+'%</span>';
+          html+='</div>';
+        });
+        html+='</div>';
+      }
+      
+      // Shot takers
+      if(pa.shot_takers && pa.shot_takers.length) {
+        html+='<div>';
+        html+='<div style="font-size:10px;color:#a29bfe;text-transform:uppercase;font-weight:700;margin-bottom:6px;">\u{1F3AF} Tiros a Puerta</div>';
+        pa.shot_takers.forEach(function(s) {
+          html+='<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:11px;color:var(--text2);">';
+          html+='<span>'+s.name+'</span>';
+          html+='<span style="font-family:var(--mono);">'+s.shots_per_game+' tiros/juego</span>';
+          html+='</div>';
+        });
+        html+='</div>';
+      }
+      
+      html+='</div>';
+    });
+    
+    // Player-based picks
+    if(data.player_picks && data.player_picks.length) {
+      html+='<div style="background:linear-gradient(135deg,rgba(139,92,246,0.08),rgba(6,182,212,0.08));border:1px solid rgba(139,92,246,0.2);border-radius:10px;padding:14px;margin-top:10px;">';
+      html+='<h4 style="color:#8b5cf6;font-size:13px;margin-bottom:10px;">\u{1F3B0} Picks de Jugador Sugeridos</h4>';
+      data.player_picks.forEach(function(pp) {
+        var probColor = pp.probability >= 40 ? "var(--accent)" : pp.probability >= 25 ? "var(--warning)" : "var(--danger)";
+        html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(139,92,246,0.1);font-size:12px;">';
+        html+='<div><strong>'+pp.pick+'</strong><div style="font-size:10px;color:var(--text2);margin-top:1px;">'+pp.reasoning+'</div></div>';
+        html+='<span style="font-family:var(--mono);font-weight:700;color:'+probColor+';font-size:14px;">'+pp.probability+'%</span>';
+        html+='</div>';
+      });
+      html+='</div>';
+    }
+    
+    html+='</div>';
+  }
+
+
   // Ticket summary footer
   html+='<div style="background:var(--surface2);padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">';
   html+='<div>';
