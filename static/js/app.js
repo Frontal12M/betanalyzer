@@ -2988,6 +2988,81 @@ async function loadLineMovements(sportFilter) {
         html += '</div>';
       }
 
+      // Playdoit combos suggestions (NBA/NFL only)
+      if(m.sport === "nba" || m.sport === "nfl") {
+        var co = m.current_odds || {};
+        var tp = m.total_point;
+        var sp = m.spread_point;
+        var hHome = co.h2h_home || 99;
+        var hAway = co.h2h_away || 99;
+        var favTeam = hHome < hAway ? m.home : m.away;
+        var dogTeam = hHome < hAway ? m.away : m.home;
+        var favSpread = sp ? (hHome < hAway ? sp : -sp) : null;
+
+        html += '<div style="background:linear-gradient(135deg,rgba(255,0,0,0.06),rgba(255,100,0,0.06));border:1px solid rgba(255,50,50,0.2);border-radius:8px;padding:10px 12px;margin-bottom:8px;">';
+        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;"><span style="font-size:13px;">\ud83c\udfb0</span><strong style="color:#ff6b6b;font-size:12px;">Combos Playdoit</strong><span style="font-size:9px;color:var(--text2);background:var(--surface2);padding:1px 6px;border-radius:4px;">Busca estos en Playdoit</span></div>';
+        
+        // Mercados principales
+        html += '<div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;font-weight:600;">Mercados Principales</div>';
+        html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">';
+        // Ganador
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">Ganador</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;color:var(--accent);">' + favTeam.split(" ").pop() + '</div></div>';
+        // Handicap
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">H\u00e1ndicap</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;">' + (favSpread ? favTeam.split(" ").pop() + " " + favSpread : "-") + '</div></div>';
+        // Total
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">Total</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;">' + (tp || "-") + '</div></div>';
+        html += '</div>';
+
+        // Combos sugeridos
+        html += '<div style="font-size:10px;color:var(--text2);margin-bottom:4px;text-transform:uppercase;font-weight:600;">Combos Sugeridos</div>';
+        
+        var playdoitCombos = [];
+        
+        if(m.sport === "nba") {
+          playdoitCombos.push({combo: favTeam + " Gana + Ambos equipos 110+ pts", risk: "medio", icon: "\ud83d\udfe1"});
+          if(tp && tp > 228) {
+            playdoitCombos.push({combo: favTeam + " Gana + Over " + tp, risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          if(tp && tp <= 225) {
+            playdoitCombos.push({combo: favTeam + " Gana + Under " + tp, risk: "bajo", icon: "\ud83d\udfe2"});
+          }
+          if(favSpread) {
+            playdoitCombos.push({combo: favTeam + " " + favSpread + " + Over " + (tp||"220"), risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          playdoitCombos.push({combo: favTeam + " Gana + Ambos equipos 120+ pts", risk: "alto", icon: "\ud83d\udd34"});
+          if(hAway < 3.5 && hHome < 3.5) {
+            playdoitCombos.push({combo: dogTeam + " Gana + Over " + (tp||"220"), risk: "alto", icon: "\ud83d\udd34"});
+          }
+        } else {
+          // NFL
+          playdoitCombos.push({combo: favTeam + " Gana + Under " + (tp||"44.5"), risk: "bajo", icon: "\ud83d\udfe2"});
+          playdoitCombos.push({combo: favTeam + " Gana + Over " + (tp||"44.5"), risk: "medio", icon: "\ud83d\udfe1"});
+          if(favSpread) {
+            playdoitCombos.push({combo: favTeam + " " + favSpread + " + Under " + (tp||"44.5"), risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          if(hAway < 3.5 || hHome < 3.5) {
+            playdoitCombos.push({combo: dogTeam + " Gana + Under " + (tp||"44.5"), risk: "alto", icon: "\ud83d\udd34"});
+          }
+        }
+        
+        playdoitCombos.forEach(function(pc) {
+          var riskColor = pc.risk === "bajo" ? "var(--accent)" : pc.risk === "medio" ? "var(--warning)" : "var(--danger)";
+          html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.03);font-size:11px;">';
+          html += '<span>' + pc.icon + ' ' + pc.combo + '</span>';
+          html += '<span style="font-size:9px;color:' + riskColor + ';font-weight:700;background:' + riskColor + '15;padding:1px 5px;border-radius:3px;">' + pc.risk.toUpperCase() + '</span>';
+          html += '</div>';
+        });
+        
+        html += '</div>';
+      }
+
+
       // Add to ticket button
       html += '<button onclick="event.stopPropagation();lineTogglePick(\'' + m.game_key + '\',\'' + (m.recommendation?m.recommendation.pick.replace(/'/g,"\\'"):"") + '\',\'' + m.home.replace(/'/g,"\\'") + '\',\'' + m.away.replace(/'/g,"\\'") + '\',\'' + (m.sport||"") + '\')" style="width:100%;padding:8px;border-radius:8px;border:1px solid ' + (isInTicket?"var(--accent)":"var(--border)") + ';background:' + (isInTicket?"rgba(0,212,170,0.12)":"var(--surface2)") + ';color:' + (isInTicket?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:11px;cursor:pointer;font-family:var(--font);transition:all .2s;">' + (isInTicket?"\u2713 En ticket \u2014 click para quitar":(hasRec?"\u002b Agregar " + m.recommendation.pick + " al ticket":"\u002b Agregar al ticket")) + '</button>';
 
