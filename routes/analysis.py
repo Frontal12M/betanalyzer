@@ -796,7 +796,7 @@ def generate_full_ticket(home_name, away_name):
                 full_picks.append({"pick": p["pick"], "probability": p["probability"], "market": p.get("market", ""), "icon": p.get("icon", "")})
         for pp in sorted_player[:2]:
             if pp["probability"] >= 25:
-                full_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "\u{1f3af}"})
+                full_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "🎯"})
         
         if len(full_picks) >= 3:
             cp = 1
@@ -818,7 +818,7 @@ def generate_full_ticket(home_name, away_name):
         if len(sorted_player) >= 2:
             agg_picks = []
             for pp in sorted_player[:3]:
-                agg_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "\u{1f525}"})
+                agg_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "🔥"})
             cp = 1
             for sp in agg_picks:
                 cp *= sp["probability"] / 100
