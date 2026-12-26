@@ -811,7 +811,8 @@ def get_combo_tickets():
                 continue
 
             # Fetch player props
-            if sport == "futbol":
+            futbol_sports = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls"}
+            if sport == "futbol" or sport in futbol_sports:
                 markets_dict = PROP_MARKETS_FUTBOL
             else:
                 markets_dict = PROP_MARKETS.get(sport, {})

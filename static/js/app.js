@@ -2846,7 +2846,7 @@ async function loadLineMovements(sportFilter) {
   html += '<div style="width:3px;height:16px;background:#ff9f43;border-radius:2px;"></div>';
   html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">\u{1F3AF} Combos ML + Player Props</h3>';
   html += '</div>';
-  html += '<button onclick="loadComboTickets()" style="padding:6px 14px;border-radius:8px;border:1px solid #ff9f43;background:rgba(255,159,67,0.12);color:#ff9f43;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">\u26A1 Generar Combos</button>';
+  html += '<button onclick="loadComboTickets(sportFilter)" style="padding:6px 14px;border-radius:8px;border:1px solid #ff9f43;background:rgba(255,159,67,0.12);color:#ff9f43;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">\u26A1 Generar Combos</button>';
   html += '</div>';
   html += '<div id="comboTicketsContent" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;">';
   html += '<div style="text-align:center;padding:16px;color:var(--text2);font-size:12px;grid-column:1/-1;">Dale click a \u26A1 Generar Combos para armar parlays ML + TDs, Yardas, Goles</div>';
@@ -3089,7 +3089,7 @@ async function loadComboTickets(sportFilter) {
   if(sportFilter) url += "?sport=" + sportFilter;
   var data = await api(url);
   if(!data || !data.combos || !data.combos.length) {
-    container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">No hay combos disponibles. Necesita partidos proximos con player props.</div>';
+    container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">No hay combos disponibles para ' + (sportFilter || "todos los deportes") + '. Necesita partidos proximos con player props.</div>';
     return;
   }
   window._comboTickets = data.combos;
