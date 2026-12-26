@@ -605,7 +605,7 @@ def _build_auto_tickets(movements):
                 tickets.append(t)
 
         # --- TICKET 2: SEGURO (odds < 2.0) ---
-        safe = [s for s in scored if s["fav_odds"] < 2.0]
+        safe = [s for s in scored if s["fav_odds"] < 1.75]
         if len(safe) >= 2:
             picks = [make_pick(s, s["fav_pick"], s["fav_odds"]) for s in safe[:5]]
             t = make_ticket("Seguro", sport, "safe",
