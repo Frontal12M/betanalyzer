@@ -639,17 +639,70 @@ def _build_auto_tickets(movements):
             if t:
                 tickets.append(t)
 
-        # --- TICKET 4: GOLES (Over where favored) ---
+        # --- TICKET 3B: LIGA COMPLETO (1 pick per game: winner/draw/goals) ---
+        liga_picks = []
+        for s in scored:
+            tp = s.get("total_point")
+            to_odds = s.get("total_over_odds", 99)
+            tu_odds = s.get("total_under_odds", 99)
+            # Pick the BEST market per game
+            best_pick = None
+            best_odds = 99
+            # Option 1: Strong favorite (< 1.9)
+            if s["fav_odds"] < 1.9:
+                best_pick = make_pick(s, s["fav_pick"], s["fav_odds"], f"Favorito {s['fav_prob']}%")
+                best_odds = s["fav_odds"]
+            # Option 2: Over favored with good odds
+            elif tp and to_odds < tu_odds and to_odds < 2.2:
+                best_pick = make_pick(s, f"Over {tp}", to_odds, "Mercado favorece goles")
+                best_odds = to_odds
+            # Option 3: Draw with high probability
+            elif s["draw_prob"] >= 28 and s["draw_odds"] and s["draw_odds"] < 4.0:
+                best_pick = make_pick(s, "Empate", s["draw_odds"], f"Empate {s['draw_prob']}%")
+                best_odds = s["draw_odds"]
+            # Option 4: Favorite anyway
+            elif s["fav_odds"] < 2.5:
+                best_pick = make_pick(s, s["fav_pick"], s["fav_odds"], f"Favorito {s['fav_prob']}%")
+                best_odds = s["fav_odds"]
+            # Option 5: Under if favored
+            elif tp and tu_odds < to_odds and tu_odds < 2.2:
+                best_pick = make_pick(s, f"Under {tp}", tu_odds, "Partido defensivo")
+                best_odds = tu_odds
+            if best_pick:
+                liga_picks.append(best_pick)
+        
+        if len(liga_picks) >= 2:
+            # Split into safe (best 5) and full
+            safe_liga = [p for p in liga_picks if p["odds"] < 2.0][:5]
+            t_safe = make_ticket("Jornada Segura", sport, "ultra_safe",
+                f"Mejor pick por partido de {label} (solo odds < 2.0)", safe_liga)
+            if t_safe and len(safe_liga) >= 2:
+                tickets.append(t_safe)
+            
+            t_full = make_ticket("Jornada Completa", sport, "mix",
+                f"1 pick por cada partido de {label} (ganador/empate/goles)", liga_picks[:7])
+            if t_full:
+                tickets.append(t_full)
+
+
+        # --- TICKET 4: GOLES (Over/Under best per game) ---
         goles_picks = []
         for s in scored:
             tp = s.get("total_point")
             to_odds = s.get("total_over_odds", 99)
             tu_odds = s.get("total_under_odds", 99)
-            if tp and to_odds < tu_odds and to_odds < 2.1 and len(goles_picks) < 5:
-                goles_picks.append(make_pick(s, f"Over {tp}", to_odds))
+            if not tp:
+                continue
+            # Pick Over if favored, Under if favored - ONLY safe odds (< 1.85 = 54%+)
+            if to_odds < tu_odds and to_odds < 1.85:
+                goles_picks.append(make_pick(s, f"Over {tp}", to_odds, f"Mercado favorece Over {round(1/to_odds*100,1)}%"))
+            elif tu_odds < to_odds and tu_odds < 1.85:
+                goles_picks.append(make_pick(s, f"Under {tp}", tu_odds, f"Mercado favorece Under {round(1/tu_odds*100,1)}%"))
+            if len(goles_picks) >= 6:
+                break
 
-        t = make_ticket("Goles", sport, "goles",
-            f"Over en partidos donde el mercado favorece goles en {label}", goles_picks)
+        t = make_ticket("Goles Liga", sport, "goles",
+            f"Over/Under donde el mercado tiene opinion clara en {label}", goles_picks)
         if t:
             tickets.append(t)
 
