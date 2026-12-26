@@ -2864,7 +2864,27 @@ async function generateFullTicket(){
 }
 
 
-function round2(n){return Math.round(n*100)/100;}
+async function saveFullParlay(idx) {
+  var p = (window._fullParlays||[])[idx];
+  if(!p) return;
+  var d = window._fullTicketData;
+  var btn = document.getElementById("saveParlay"+idx);
+  if(btn){btn.innerHTML="Guardando...";btn.disabled=true;}
+  var payload = {
+    picks: p.picks.map(function(pk){
+      return {pick:pk.pick, match:(d?d.home+" vs "+d.away:""), home:d?d.home:"", away:d?d.away:"", sport:"futbol", odds_decimal:round2(1/(pk.probability/100)*0.92), confidence_score:pk.probability};
+    }),
+    combined_odds: p.combined_odds,
+    amount: p.stake,
+    strategy: "TICKET COMPLETO " + p.name.toUpperCase()
+  };
+  var resp = await fetch("/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).then(function(r){return r.json()}).catch(function(){return null});
+  if(resp&&(resp.ok||resp.id||resp.success||resp.ticket_id)){
+    if(btn){btn.innerHTML="\u2705 Guardado!";btn.style.opacity="0.7";}
+  } else {
+    if(btn){btn.innerHTML="\u274C Error";btn.disabled=false;}
+  }
+}
 
 async function saveFullTicket(){
   var d=window._fullTicketData;
@@ -2891,26 +2911,762 @@ async function saveFullTicket(){
     setTimeout(function(){btn.textContent="Guardar Ticket Completo";btn.disabled=false;},2000);
   }
 }
+function round2(n){return Math.round(n*100)/100;}
 
-async function saveFullParlay(idx) {
-  var p = (window._fullParlays||[])[idx];
-  if(!p) return;
-  var d = window._fullTicketData;
-  var btn = document.getElementById("saveParlay"+idx);
-  if(btn){btn.innerHTML="Guardando...";btn.disabled=true;}
-  var payload = {
-    picks: p.picks.map(function(pk){
-      return {pick:pk.pick, match:(d?d.home+" vs "+d.away:""), home:d?d.home:"", away:d?d.away:"", sport:"futbol", odds_decimal:round2(1/(pk.probability/100)*0.92), confidence_score:pk.probability};
-    }),
-    combined_odds: p.combined_odds,
-    amount: p.stake,
-    strategy: "TICKET COMPLETO " + p.name.toUpperCase()
-  };
-  var resp = await fetch("/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).then(function(r){return r.json()}).catch(function(){return null});
-  if(resp&&(resp.ok||resp.id||resp.success||resp.ticket_id)){
-    if(btn){btn.innerHTML="\u2705 Guardado!";btn.style.opacity="0.7";}
-  } else {
-    if(btn){btn.innerHTML="\u274C Error";btn.disabled=false;}
+// ============ LINE MOVEMENT ============
+async function takeOddsSnapshot() {
+  var el = document.getElementById("lineMovementContent");
+  if(el) el.innerHTML = '<div class="loading"><div class="spinner"></div><p>Tomando snapshot de odds...</p></div>';
+  var data = await fetch("/api/line-movement/snapshot", {method:"POST"}).then(function(r){return r.json()}).catch(function(){return null});
+  if(data) {
+    if(el) el.innerHTML = '<p style="color:var(--accent);text-align:center;padding:20px;">Snapshot tomado: ' + data.new_snapshots + ' juegos capturados, ' + data.total_games + ' total trackeados</p>';
+    setTimeout(loadLineMovements, 1500);
   }
 }
 
+async function loadLineMovements(sportFilter) {
+  var el = document.getElementById("lineMovementContent");
+  if(!el) return;
+  el.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  var url = "/api/line-movement";
+  if(sportFilter) url += "?sport=" + sportFilter;
+  var data = await api(url);
+  if(!data || !data.movements || !data.movements.length) {
+    el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text2);">' +
+      '<p style="font-size:18px;margin-bottom:12px;">Sin datos de movimiento todav\u00eda</p>' +
+      '<p style="font-size:13px;">Haz click en "Tomar Snapshot" para capturar los momios actuales.<br>Toma otro snapshot en 30-60 minutos para ver c\u00f3mo se mueven las l\u00edneas.</p>' +
+      '<p style="font-size:13px;margin-top:12px;color:var(--text3);">El sistema tambi\u00e9n toma snapshots autom\u00e1ticos cada 30 minutos.</p></div>';
+    return;
+  }
+
+  // Store movements globally for ticket generation
+  window._currentLineFilter = sportFilter || '';
+  window._lineMovements = data.movements;
+  window._autoTickets = data.auto_tickets || [];
+  window._lineRecommendations = data.recommendations || [];
+  window._lineTicketPicks = window._lineTicketPicks || [];
+
+  var html = '<div style="padding:0 16px;">';
+
+  // Sport filter buttons (futbol first)
+  html += '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">';
+  var filters = [{key:"",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
+  filters.forEach(function(f) {
+    var active = (!sportFilter && f.key==="") || sportFilter===f.key;
+    html += '<button onclick="loadLineMovements(\'' + f.key + '\')" style="padding:6px 14px;border-radius:8px;border:1px solid ' + (active?"var(--accent)":"var(--border)") + ';background:' + (active?"rgba(0,212,170,0.12)":"var(--surface)") + ';color:' + (active?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">' + f.label + '</button>';
+  });
+  html += '</div>';
+
+  // Stats row
+  html += '<div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Trackeados</span><div style="font-size:22px;font-weight:800;color:var(--text);">' + data.total_games_tracked + '</div></div>';
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Mov. Fuertes</span><div style="font-size:22px;font-weight:800;color:' + (data.significant_moves > 0 ? 'var(--danger)' : 'var(--text2)') + ';">' + data.significant_moves + '</div></div>';
+  var recCount = (data.recommendations||[]).length;
+  html += '<div style="background:var(--surface);border-radius:10px;padding:10px 16px;flex:1;min-width:90px;"><span style="color:var(--text2);font-size:11px;">Recomendaciones</span><div style="font-size:22px;font-weight:800;color:var(--accent);">' + recCount + '</div></div>';
+  html += '</div>';
+
+  // ===== AUTO TICKETS (generated by backend) =====
+  if(data.auto_tickets && data.auto_tickets.length) {
+    html += '<div style="margin-bottom:18px;">';
+    html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">';
+    html += '<div style="width:3px;height:16px;background:var(--accent);border-radius:2px;"></div>';
+    html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">\u{1F3AB} Tickets Autom\u00e1ticos</h3>';
+    html += '<span style="background:var(--surface2);color:var(--text2);font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;">' + data.auto_tickets.length + '</span>';
+    html += '</div>';
+    html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;">';
+    var typeColors = {ultra_safe:"#00ff88",safe:"var(--accent)",mix:"var(--blue)",value:"var(--warning)",risk:"var(--danger)",goles:"#ff9f43",under:"#a29bfe"};
+    var typeLabels = {ultra_safe:"100% SEGURO",safe:"SEGURO",mix:"MIX",value:"VALUE",risk:"RIESGO",goles:"GOLES",under:"DEFENSIVO"};
+    data.auto_tickets.forEach(function(tk) {
+      var color = typeColors[tk.type] || "var(--accent)";
+      var label = typeLabels[tk.type] || tk.type.toUpperCase();
+      html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;border-top:3px solid ' + color + ';">';
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+      html += '<div style="font-weight:800;font-size:13px;">' + tk.name + '</div>';
+      html += '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:5px;background:' + color + '20;color:' + color + ';text-transform:uppercase;">' + label + '</span>';
+      html += '</div>';
+      html += '<div style="font-size:10px;color:var(--text2);margin-bottom:10px;">' + tk.desc + '</div>';
+      tk.picks.forEach(function(p) {
+        html += '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+        html += '<div><strong>' + p.pick + '</strong><div style="font-size:10px;color:var(--text2);">' + p.game + (p.prob ? ' \u00b7 ' + p.prob + '%' : '') + '</div></div>';
+        html += '<span style="font-family:var(--mono);color:var(--accent);font-weight:700;">@ ' + p.odds + '</span>';
+        html += '</div>';
+      });
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
+      html += '<div><div style="font-size:10px;color:var(--text2);">Momio combinado</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:' + color + ';">@ ' + tk.combined_odds + '</div></div>';
+      html += '<div style="text-align:right;"><div style="font-size:10px;color:var(--text2);">$100 \u2192</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:var(--accent);">$' + Math.round(tk.combined_odds * 100) + '</div></div>';
+      html += '</div>';
+      // Save button
+      var tkIdx = data.auto_tickets.indexOf(tk);
+      html += '<button id="autoTkSave' + tkIdx + '" onclick="saveAutoTicket(' + tkIdx + ')" style="width:100%;margin-top:10px;padding:9px;border-radius:8px;border:none;background:var(--accent);color:var(--bg);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u{1F4BE} Guardar Ticket</button>';
+      html += '</div>';
+    });
+    html += '</div></div>';
+  }
+
+  // ===== COMBO ML + PROPS =====
+  html += '<div style="margin-bottom:18px;">';
+  html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">';
+  html += '<div style="display:flex;align-items:center;gap:8px;">';
+  html += '<div style="width:3px;height:16px;background:#ff9f43;border-radius:2px;"></div>';
+  html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">\u{1F3AF} Combos ML + Player Props</h3>';
+  html += '</div>';
+  html += '<button onclick="loadComboTickets(window._currentLineFilter)" style="padding:6px 14px;border-radius:8px;border:1px solid #ff9f43;background:rgba(255,159,67,0.12);color:#ff9f43;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">\u26A1 Generar Combos</button>';
+  html += '</div>';
+  html += '<div id="comboTicketsContent" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;">';
+  html += '<div style="text-align:center;padding:16px;color:var(--text2);font-size:12px;grid-column:1/-1;">Dale click a \u26A1 Generar Combos para armar parlays ML + TDs, Yardas, Goles</div>';
+  html += '</div></div>';
+
+  // ===== TICKET GENERATOR PANEL =====
+  html += '<div style="background:linear-gradient(135deg,rgba(0,212,170,0.06),rgba(0,102,255,0.06));border:1px solid rgba(0,212,170,0.2);border-radius:14px;padding:16px;margin-bottom:18px;">';
+  html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">';
+  html += '<h3 style="color:var(--accent);font-size:14px;font-weight:800;">\ud83c\udfab Generar Ticket desde L\u00edneas</h3>';
+  html += '<div style="display:flex;gap:6px;">';
+  html += '<button onclick="lineAutoSelectPicks()" style="background:var(--accent);color:var(--bg);border:none;padding:7px 14px;border-radius:8px;font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u26a1 Auto-seleccionar</button>';
+  html += '<button onclick="lineClearPicks()" style="background:var(--surface);color:var(--text2);border:1px solid var(--border);padding:7px 14px;border-radius:8px;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">Limpiar</button>';
+  html += '</div></div>';
+  html += '<div id="lineTicketPreview"></div>';
+  html += '</div>';
+
+  // ===== GROUP BY SPORT/LEAGUE =====
+  var sportNames = {
+    "premier": "\ud83c\udff4 Premier League",
+    "laliga": "\ud83c\uddea\ud83c\uddf8 La Liga",
+    "ligamx": "\ud83c\uddf2\ud83c\uddfd Liga MX",
+    "champions": "\u2b50 Champions League",
+    "copadelrey": "\ud83d\udc51 Copa del Rey",
+    "bundesliga": "\ud83c\udde9\ud83c\uddea Bundesliga",
+    "seriea": "\ud83c\uddee\ud83c\uddf9 Serie A",
+    "ligue1": "\ud83c\uddeb\ud83c\uddf7 Ligue 1",
+    "nba": "\ud83c\udfc0 NBA",
+    "nfl": "\ud83c\udfc8 NFL",
+    "nhl": "\ud83c\udfd2 NHL"
+  };
+
+  // Group movements by sport
+  var groups = {};
+  data.movements.forEach(function(m) {
+    var sport = m.sport || "otro";
+    if(!groups[sport]) groups[sport] = [];
+    groups[sport].push(m);
+  });
+
+  // Sport display order: futbol first, then US sports
+  var sportOrder = ["premier","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"];
+  var sortedSports = Object.keys(groups).sort(function(a,b) {
+    var ia = sportOrder.indexOf(a); if(ia<0) ia = 99;
+    var ib = sportOrder.indexOf(b); if(ib<0) ib = 99;
+    return ia - ib;
+  });
+
+  sortedSports.forEach(function(sport) {
+    var games = groups[sport];
+    var sportLabel = sportNames[sport] || sport.toUpperCase();
+    
+    html += '<div style="margin-bottom:20px;">';
+    html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">';
+    html += '<div style="width:3px;height:16px;background:var(--accent);border-radius:2px;"></div>';
+    html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">' + sportLabel + '</h3>';
+    html += '<span style="background:var(--surface2);color:var(--text2);font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;">' + games.length + '</span>';
+    html += '</div>';
+
+    // Games grid
+    html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;">';
+    
+    games.forEach(function(m) {
+      var biggest = m.biggest_move;
+      var hasRec = !!m.recommendation;
+      var isSharp = m.is_sharp;
+      var borderColor = isSharp ? "rgba(255,76,76,0.4)" : hasRec ? "rgba(0,212,170,0.3)" : "var(--border)";
+      var gameDate = new Date(m.commence_time);
+      var dateStr = gameDate.toLocaleDateString("es-MX",{weekday:"short",day:"numeric",month:"short"});
+      var timeStr = gameDate.toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+      var isInTicket = (window._lineTicketPicks||[]).some(function(p){return p.game_key===m.game_key});
+
+      html += '<div style="background:var(--surface);border:1px solid ' + borderColor + ';border-radius:12px;padding:14px;cursor:pointer;transition:border-color .2s;" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'' + borderColor + '\'">';
+      
+      // Header: teams + date
+      html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">';
+      html += '<div style="flex:1;">';
+      html += '<div style="font-weight:700;font-size:14px;" onclick="showGameLineHistory(\'' + m.game_key + '\')">' + m.home + ' vs ' + m.away + '</div>';
+      html += '<div style="font-size:11px;color:var(--text2);margin-top:2px;">' + dateStr + ' \u00b7 ' + timeStr + '</div>';
+      html += '</div>';
+      if(isSharp) {
+        html += '<span style="font-size:9px;font-weight:700;padding:3px 7px;border-radius:5px;background:rgba(255,76,76,0.15);color:var(--danger);text-transform:uppercase;">\ud83d\udea8 Sharp</span>';
+      }
+      html += '</div>';
+
+      // Odds movement chips
+      var keys = Object.keys(m.movements);
+      if(keys.length) {
+        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">';
+        keys.forEach(function(k) {
+          var mv = m.movements[k];
+          var c = mv.direction === "down" ? "var(--accent)" : "var(--danger)";
+          var bg = mv.direction === "down" ? "rgba(0,212,170,0.1)" : "rgba(255,76,76,0.1)";
+          var arr = mv.direction === "down" ? "\u25bc" : "\u25b2";
+          html += '<div style="background:' + bg + ';border-radius:6px;padding:3px 8px;font-size:11px;">';
+          html += '<span style="color:var(--text2);">' + mv.label + '</span> ';
+          html += '<span style="color:' + c + ';font-weight:700;">' + mv.open.toFixed(2) + '\u2192' + mv.current.toFixed(2) + ' ' + arr + Math.abs(mv.pct_change) + '%</span>';
+          html += '</div>';
+        });
+        html += '</div>';
+      } else if(m.current_odds) {
+        var co = m.current_odds;
+        html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">';
+        if(co.h2h_home) html += '<div style="background:rgba(0,212,170,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">1</span> <span style="color:var(--accent);font-weight:700;">' + co.h2h_home + '</span></div>';
+        if(co.h2h_draw) html += '<div style="background:rgba(255,255,255,0.05);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">X</span> <span style="font-weight:700;">' + co.h2h_draw + '</span></div>';
+        if(co.h2h_away) html += '<div style="background:rgba(255,76,76,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">2</span> <span style="color:var(--danger);font-weight:700;">' + co.h2h_away + '</span></div>';
+        if(co.total_over) html += '<div style="background:rgba(255,159,67,0.08);border-radius:6px;padding:3px 8px;font-size:11px;"><span style="color:var(--text2);">O' + (m.total_point||'2.5') + '</span> <span style="color:#ff9f43;font-weight:700;">' + co.total_over + '</span></div>';
+        html += '</div>';
+      }
+
+      // Mini-analysis
+      if(m.analysis) {
+        html += '<div style="background:var(--surface2);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11px;color:var(--text2);line-height:1.6;">';
+        html += '<span style="color:var(--accent);font-weight:700;">\u{1F4CA} An\u00e1lisis:</span> ';
+        var parts = m.analysis.split(" | ");
+        parts.forEach(function(p, i) {
+          if(i > 0) html += '<br>';
+          // Highlight key words
+          p = p.replace(/FAVORITO/g, '<span style="color:var(--accent);font-weight:700;">FAVORITO</span>');
+          p = p.replace(/dinero entrando/g, '<span style="color:var(--accent);">dinero entrando</span>');
+          p = p.replace(/dinero saliendo/g, '<span style="color:var(--danger);">dinero saliendo</span>');
+          p = p.replace(/Over/g, '<span style="color:#ff9f43;font-weight:600;">Over</span>');
+          p = p.replace(/Under/g, '<span style="color:#a29bfe;font-weight:600;">Under</span>');
+          html += p;
+        });
+        html += '</div>';
+      }
+
+      // Recommendation
+      if(hasRec) {
+        var rec = m.recommendation;
+        var confColor = rec.confidence==="high" ? "var(--accent)" : "var(--warning)";
+        html += '<div style="background:rgba(0,212,170,0.06);border:1px solid rgba(0,212,170,0.15);border-radius:8px;padding:8px 10px;margin-bottom:8px;">';
+        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">';
+        html += '<span style="font-size:13px;">\ud83d\udca1</span>';
+        html += '<strong style="color:var(--accent);font-size:12px;">' + rec.pick + '</strong>';
+        html += '<span style="font-size:9px;color:var(--bg);background:' + confColor + ';padding:1px 6px;border-radius:4px;font-weight:700;">' + (rec.confidence==="high"?"ALTA":"MEDIA") + '</span>';
+        html += '</div>';
+        html += '<div style="font-size:10px;color:var(--text2);line-height:1.4;">' + rec.reasoning + '</div>';
+        html += '</div>';
+      }
+
+      // Playdoit combos suggestions (NBA/NFL only)
+      if(m.sport === "nba" || m.sport === "nfl") {
+        var co = m.current_odds || {};
+        var tp = m.total_point;
+        var sp = m.spread_point;
+        var hHome = co.h2h_home || 99;
+        var hAway = co.h2h_away || 99;
+        var favTeam = hHome < hAway ? m.home : m.away;
+        var dogTeam = hHome < hAway ? m.away : m.home;
+        var favSpread = sp ? (hHome < hAway ? sp : -sp) : null;
+
+        html += '<div style="background:linear-gradient(135deg,rgba(255,0,0,0.06),rgba(255,100,0,0.06));border:1px solid rgba(255,50,50,0.2);border-radius:8px;padding:10px 12px;margin-bottom:8px;">';
+        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;"><span style="font-size:13px;">\ud83c\udfb0</span><strong style="color:#ff6b6b;font-size:12px;">Combos Playdoit</strong><span style="font-size:9px;color:var(--text2);background:var(--surface2);padding:1px 6px;border-radius:4px;">Busca estos en Playdoit</span></div>';
+        
+        // Mercados principales
+        html += '<div style="font-size:10px;color:var(--text2);margin-bottom:6px;text-transform:uppercase;font-weight:600;">Mercados Principales</div>';
+        html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;">';
+        // Ganador
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">Ganador</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;color:var(--accent);">' + favTeam.split(" ").pop() + '</div></div>';
+        // Handicap
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">H\u00e1ndicap</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;">' + (favSpread ? favTeam.split(" ").pop() + " " + favSpread : "-") + '</div></div>';
+        // Total
+        html += '<div style="background:var(--surface);border-radius:6px;padding:6px;text-align:center;font-size:10px;">';
+        html += '<div style="color:var(--text2);margin-bottom:2px;">Total</div>';
+        html += '<div style="font-family:var(--mono);font-weight:700;">' + (tp || "-") + '</div></div>';
+        html += '</div>';
+
+        // Combos sugeridos
+        html += '<div style="font-size:10px;color:var(--text2);margin-bottom:4px;text-transform:uppercase;font-weight:600;">Combos Sugeridos</div>';
+        
+        var playdoitCombos = [];
+        
+        if(m.sport === "nba") {
+          playdoitCombos.push({combo: favTeam + " Gana + Ambos equipos 110+ pts", risk: "medio", icon: "\ud83d\udfe1"});
+          if(tp && tp > 228) {
+            playdoitCombos.push({combo: favTeam + " Gana + Over " + tp, risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          if(tp && tp <= 225) {
+            playdoitCombos.push({combo: favTeam + " Gana + Under " + tp, risk: "bajo", icon: "\ud83d\udfe2"});
+          }
+          if(favSpread) {
+            playdoitCombos.push({combo: favTeam + " " + favSpread + " + Over " + (tp||"220"), risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          playdoitCombos.push({combo: favTeam + " Gana + Ambos equipos 120+ pts", risk: "alto", icon: "\ud83d\udd34"});
+          if(hAway < 3.5 && hHome < 3.5) {
+            playdoitCombos.push({combo: dogTeam + " Gana + Over " + (tp||"220"), risk: "alto", icon: "\ud83d\udd34"});
+          }
+        } else {
+          // NFL
+          playdoitCombos.push({combo: favTeam + " Gana + Under " + (tp||"44.5"), risk: "bajo", icon: "\ud83d\udfe2"});
+          playdoitCombos.push({combo: favTeam + " Gana + Over " + (tp||"44.5"), risk: "medio", icon: "\ud83d\udfe1"});
+          if(favSpread) {
+            playdoitCombos.push({combo: favTeam + " " + favSpread + " + Under " + (tp||"44.5"), risk: "medio", icon: "\ud83d\udfe1"});
+          }
+          if(hAway < 3.5 || hHome < 3.5) {
+            playdoitCombos.push({combo: dogTeam + " Gana + Under " + (tp||"44.5"), risk: "alto", icon: "\ud83d\udd34"});
+          }
+        }
+        
+        playdoitCombos.forEach(function(pc) {
+          var riskColor = pc.risk === "bajo" ? "var(--accent)" : pc.risk === "medio" ? "var(--warning)" : "var(--danger)";
+          html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.03);font-size:11px;">';
+          html += '<span>' + pc.icon + ' ' + pc.combo + '</span>';
+          html += '<span style="font-size:9px;color:' + riskColor + ';font-weight:700;background:' + riskColor + '15;padding:1px 5px;border-radius:3px;">' + pc.risk.toUpperCase() + '</span>';
+          html += '</div>';
+        });
+        
+        html += '</div>';
+      }
+
+
+      // Add to ticket button
+      html += '<button onclick="event.stopPropagation();lineTogglePick(\'' + m.game_key + '\',\'' + (m.recommendation?m.recommendation.pick.replace(/'/g,"\\'"):"") + '\',\'' + m.home.replace(/'/g,"\\'") + '\',\'' + m.away.replace(/'/g,"\\'") + '\',\'' + (m.sport||"") + '\')" style="width:100%;padding:8px;border-radius:8px;border:1px solid ' + (isInTicket?"var(--accent)":"var(--border)") + ';background:' + (isInTicket?"rgba(0,212,170,0.12)":"var(--surface2)") + ';color:' + (isInTicket?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:11px;cursor:pointer;font-family:var(--font);transition:all .2s;">' + (isInTicket?"\u2713 En ticket \u2014 click para quitar":(hasRec?"\u002b Agregar " + m.recommendation.pick + " al ticket":"\u002b Agregar al ticket")) + '</button>';
+
+      html += '</div>';
+    });
+
+    html += '</div></div>';
+  });
+
+  html += '</div>';
+  el.innerHTML = html;
+  lineRenderTicketPreview();
+}
+
+// ===== LINE TICKET FUNCTIONS =====
+
+
+
+async function loadComboTickets(sportFilter) {
+  var container = document.getElementById("comboTicketsContent");
+  if(!container) return;
+  container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">Cargando combos ML + Props...</div>';
+  var url = "/api/line-movement/combo-tickets";
+  if(sportFilter) url += "?sport=" + sportFilter;
+  var data = await api(url);
+  if(!data || !data.combos || !data.combos.length) {
+    container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">No hay combos disponibles para ' + (sportFilter || "todos los deportes") + '. Necesita partidos proximos con player props.</div>';
+    return;
+  }
+  window._comboTickets = data.combos;
+  var html = '';
+  var typeColors = {boost_safe:"#00d4aa",boost_value:"#ff9f43",boost_stars:"#a29bfe",boost_upset:"#ff6b6b"};
+  var typeLabels = {boost_safe:"SEGURO",boost_value:"VALUE",boost_stars:"ESTRELLAS",boost_upset:"UPSET"};
+  data.combos.forEach(function(tk, idx) {
+    var color = typeColors[tk.type] || "#4dabf7";
+    var label = typeLabels[tk.type] || "COMBO";
+    html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;border-top:3px solid ' + color + ';">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
+    html += '<div style="font-weight:800;font-size:13px;">' + tk.name + '</div>';
+    html += '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:5px;background:' + color + '20;color:' + color + ';">' + label + '</span>';
+    html += '</div>';
+    html += '<div style="font-size:10px;color:var(--text2);margin-bottom:10px;">' + tk.desc + '</div>';
+    tk.picks.forEach(function(p) {
+      var icon = p.type === "ML" ? "\u{1F3C6}" : "\u{1F3AF}";
+      var pickColor = p.type === "ML" ? "var(--accent)" : "#ff9f43";
+      html += '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+      html += '<div><span style="margin-right:4px;">' + icon + '</span><strong>' + p.pick + '</strong>';
+      if(p.prob) html += ' <span style="font-size:10px;color:var(--text2);">(' + p.prob + '%)</span>';
+      html += '</div>';
+      html += '<span style="font-family:var(--mono);color:' + pickColor + ';font-weight:700;">@ ' + p.odds + '</span>';
+      html += '</div>';
+    });
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
+    html += '<div><div style="font-size:10px;color:var(--text2);">Momio combinado</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:' + color + ';">@ ' + tk.combined_odds + '</div></div>';
+    html += '<div style="text-align:right;"><div style="font-size:10px;color:var(--text2);">$100 \u2192</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:var(--accent);">$' + Math.round(tk.combined_odds * 100) + '</div></div>';
+    html += '</div>';
+    html += '<button id="comboSave' + idx + '" onclick="saveComboTicket(' + idx + ')" style="width:100%;margin-top:10px;padding:9px;border-radius:8px;border:none;background:' + color + ';color:var(--bg);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u{1F4BE} Guardar Combo</button>';
+    html += '</div>';
+  });
+  container.innerHTML = html;
+}
+
+async function saveComboTicket(idx) {
+  var tk = (window._comboTickets || [])[idx];
+  if(!tk) return;
+  var btn = document.getElementById("comboSave" + idx);
+  if(btn) { btn.innerHTML = "Guardando..."; btn.disabled = true; }
+  var payload = {
+    picks: tk.picks.map(function(p) {
+      return {pick: p.pick, match: tk.home + " vs " + tk.away, sport: tk.sport, home: tk.home, away: tk.away, odds_decimal: p.odds, start_time: tk.start_time || ""};
+    }),
+    combined_odds: tk.combined_odds,
+    legs: tk.picks.length,
+    amount: 100,
+    source: "combo_ml_props",
+    strategy: tk.name + " " + (tk.type === "combo_safe" ? "Seguro" : "Value")
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      if(btn) { btn.innerHTML = "\u2705 Guardado!"; btn.style.background = "rgba(0,212,170,0.2)"; btn.style.color = "var(--accent)"; }
+    } else {
+      if(btn) { btn.innerHTML = d.error || "Error"; btn.disabled = false; }
+    }
+  } catch(e) {
+    if(btn) { btn.innerHTML = "Error"; btn.disabled = false; }
+  }
+}
+
+
+async function saveAutoTicket(idx) {
+  var tk = (window._autoTickets || [])[idx];
+  if(!tk) return;
+  var btn = document.getElementById("autoTkSave" + idx);
+  if(btn) { btn.innerHTML = "Guardando..."; btn.disabled = true; }
+  var payload = {
+    picks: tk.picks.map(function(p) {
+      return {
+        pick: p.pick,
+        match: p.game,
+        sport: tk.sport,
+        home: p.home || "",
+        away: p.away || "",
+        odds_decimal: p.odds,
+        start_time: p.start_time || ""
+      };
+    }),
+    combined_odds: tk.combined_odds,
+    legs: tk.picks.length,
+    amount: 100,
+    source: "auto_line_movement",
+    strategy: tk.name
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      if(btn) {
+        btn.innerHTML = "\u2705 Ticket #" + (d.ticket_id||"") + " guardado!";
+        btn.style.background = "rgba(0,212,170,0.2)";
+        btn.style.color = "var(--accent)";
+      }
+    } else {
+      if(btn) { btn.innerHTML = d.error || "Error"; btn.disabled = false; }
+    }
+  } catch(e) {
+    if(btn) { btn.innerHTML = "Error de conexi\u00f3n"; btn.disabled = false; }
+  }
+}
+
+function lineTogglePick(gameKey, pick, home, away, sport) {
+  if(!window._lineTicketPicks) window._lineTicketPicks = [];
+  var idx = window._lineTicketPicks.findIndex(function(p){return p.game_key===gameKey});
+  if(idx >= 0) {
+    window._lineTicketPicks.splice(idx, 1);
+  } else {
+    if(!pick) {
+      // No recommendation, use the biggest movement side
+      var m = (window._lineMovements||[]).find(function(x){return x.game_key===gameKey});
+      if(m && m.biggest_move) {
+        pick = m.biggest_move.label + " (" + home + " vs " + away + ")";
+      } else {
+        pick = home + " ML";
+      }
+    }
+    window._lineTicketPicks.push({game_key:gameKey, pick:pick, home:home, away:away, sport:sport});
+  }
+  // Re-render just the ticket preview and buttons
+  lineRenderTicketPreview();
+  // Update buttons without full re-render
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(inTicket) {
+        btn.innerHTML = "\u2713 En ticket \u2014 click para quitar";
+      } else {
+        var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+        btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+      }
+    }
+  });
+}
+
+function lineAutoSelectPicks() {
+  window._lineTicketPicks = [];
+  var recs = window._lineRecommendations || [];
+  // If we have recommendations, use those
+  if(recs.length) {
+    var sorted = recs.slice().sort(function(a,b) {
+      var ca = a.confidence==="high"?2:1;
+      var cb = b.confidence==="high"?2:1;
+      return cb - ca;
+    });
+    sorted.slice(0, 4).forEach(function(rec) {
+      window._lineTicketPicks.push({
+        game_key: rec.game_key,
+        pick: rec.pick,
+        home: rec.home,
+        away: rec.away,
+        sport: rec.sport
+      });
+    });
+  } else {
+    // No strong recommendations — pick the FAVORITE of each game, prioritize biggest movements
+    var allGames = (window._lineMovements || []).filter(function(m) {
+      return m.current_odds && (m.current_odds.h2h_home || m.current_odds.h2h_away);
+    });
+    // Score each game: lower odds = stronger favorite = better pick
+    var scored = allGames.map(function(m) {
+      var co = m.current_odds;
+      var homeOdds = co.h2h_home || 99;
+      var awayOdds = co.h2h_away || 99;
+      var drawOdds = co.h2h_draw || 99;
+      var bestPick, bestOdds, pickType;
+      // Pick the clear favorite (lowest odds)
+      if(homeOdds < awayOdds && homeOdds < drawOdds) {
+        bestPick = m.home + " ML";
+        bestOdds = homeOdds;
+        pickType = "fav";
+      } else if(awayOdds < homeOdds && awayOdds < drawOdds) {
+        bestPick = m.away + " ML";
+        bestOdds = awayOdds;
+        pickType = "fav";
+      } else {
+        // Very close — check if draw has value (odds dropping)
+        var drawMove = m.movements && m.movements.h2h_draw;
+        if(drawMove && drawMove.direction === "down" && Math.abs(drawMove.pct_change) >= 0.8) {
+          bestPick = "Empate";
+          bestOdds = drawOdds;
+          pickType = "draw";
+        } else if(homeOdds <= awayOdds) {
+          bestPick = m.home + " ML";
+          bestOdds = homeOdds;
+          pickType = "fav";
+        } else {
+          bestPick = m.away + " ML";
+          bestOdds = awayOdds;
+          pickType = "fav";
+        }
+      }
+      // Confidence: strong fav (<1.6) = high, medium fav (1.6-2.2) = medium
+      var conf = bestOdds < 1.6 ? "high" : bestOdds < 2.2 ? "medium" : "low";
+      return {m: m, pick: bestPick, odds: bestOdds, conf: conf, type: pickType, movePct: Math.abs(m.biggest_move.pct_change)};
+    });
+    // Sort: high confidence first, then by movement size
+    scored.sort(function(a,b) {
+      var ca = a.conf === "high" ? 3 : a.conf === "medium" ? 2 : 1;
+      var cb = b.conf === "high" ? 3 : b.conf === "medium" ? 2 : 1;
+      if(ca !== cb) return cb - ca;
+      return b.movePct - a.movePct;
+    });
+    // Max 1 draw pick, max 4 total
+    var drawCount = 0;
+    scored.forEach(function(s) {
+      if(window._lineTicketPicks.length >= 4) return;
+      if(s.type === "draw") {
+        if(drawCount >= 1) return;
+        drawCount++;
+      }
+      if(s.conf === "low") return; // skip weak picks
+      window._lineTicketPicks.push({
+        game_key: s.m.game_key,
+        pick: s.pick,
+        home: s.m.home,
+        away: s.m.away,
+        sport: s.m.sport
+      });
+    });
+  }
+  lineRenderTicketPreview();
+  // Also update the game card buttons
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(inTicket) btn.innerHTML = "\u2713 En ticket \u2014 click para quitar";
+    }
+  });
+}
+
+function lineClearPicks() {
+  window._lineTicketPicks = [];
+  lineRenderTicketPreview();
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    btn.style.borderColor = "var(--border)";
+    btn.style.background = "var(--surface2)";
+    btn.style.color = "var(--text2)";
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+      btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+    }
+  });
+}
+
+function lineRenderTicketPreview() {
+  var el = document.getElementById("lineTicketPreview");
+  if(!el) return;
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) {
+    el.innerHTML = '<p style="font-size:12px;color:var(--text2);text-align:center;padding:8px 0;">Selecciona picks de los partidos de abajo o usa \u26a1 Auto-seleccionar</p>';
+    return;
+  }
+  var html = '';
+  picks.forEach(function(p, i) {
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(0,212,170,0.1);font-size:13px;">';
+    html += '<div><strong style="font-family:var(--mono);">' + p.pick + '</strong>';
+    html += '<div style="font-size:10px;color:var(--text2);margin-top:1px;">' + p.home + ' vs ' + p.away + ' \u00b7 ' + (p.sport||"").toUpperCase() + '</div></div>';
+    html += '<button onclick="lineRemovePick(' + i + ')" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:14px;padding:4px 8px;">\u2715</button>';
+    html += '</div>';
+  });
+  html += '<div style="display:flex;gap:8px;margin-top:12px;">';
+  html += '<button onclick="lineSaveTicket()" style="flex:1;background:var(--accent);color:var(--bg);border:none;padding:10px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;font-family:var(--font);">\ud83d\udcbe Guardar Ticket (' + picks.length + ' patas)</button>';
+  html += '<button onclick="lineCopyTicket(this)" style="flex:1;background:var(--surface);color:var(--text);border:1px solid var(--border);padding:10px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;font-family:var(--font);">\ud83d\udcCB Copiar</button>';
+  html += '</div>';
+  el.innerHTML = html;
+}
+
+function lineRemovePick(index) {
+  window._lineTicketPicks.splice(index, 1);
+  lineRenderTicketPreview();
+  // Update buttons
+  document.querySelectorAll('#lineMovementContent button[onclick*="lineTogglePick"]').forEach(function(btn) {
+    var gk = btn.getAttribute("onclick").match(/lineTogglePick\('([^']+)'/);
+    if(gk) {
+      var inTicket = window._lineTicketPicks.some(function(p){return p.game_key===gk[1]});
+      btn.style.borderColor = inTicket ? "var(--accent)" : "var(--border)";
+      btn.style.background = inTicket ? "rgba(0,212,170,0.12)" : "var(--surface2)";
+      btn.style.color = inTicket ? "var(--accent)" : "var(--text2)";
+      if(!inTicket) {
+        var mv = (window._lineMovements||[]).find(function(x){return x.game_key===gk[1]});
+        btn.innerHTML = mv && mv.recommendation ? "+ Agregar " + mv.recommendation.pick + " al ticket" : "+ Agregar al ticket";
+      }
+    }
+  });
+}
+
+async function lineSaveTicket() {
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) return;
+  var payload = {
+    picks: picks.map(function(p) {
+      var mv = (window._lineMovements||[]).find(function(x){return x.game_key===p.game_key});
+        return {pick: p.pick, match: p.home + " vs " + p.away, sport: p.sport, home: p.home, away: p.away, odds_decimal: mv&&mv.current_odds?(Math.min(mv.current_odds.h2h_home||99,mv.current_odds.h2h_away||99)):1.9, start_time: mv?mv.commence_time:""};
+    }),
+    combined_odds: Math.round(Math.pow(1.9, picks.length) * 100) / 100,
+    legs: picks.length,
+    amount: 100,
+    source: "line_movement"
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      var btn = document.querySelector('#lineTicketPreview button[onclick*="lineSaveTicket"]');
+      if(btn) {
+        btn.innerHTML = '\u2705 Ticket #' + (d.ticket_id||'') + ' guardado!';
+        btn.style.background = 'rgba(0,212,170,0.2)';
+        btn.style.color = 'var(--accent)';
+        btn.disabled = true;
+        setTimeout(function() {
+          btn.innerHTML = '\ud83d\udcbe Guardar Ticket (' + picks.length + ' patas)';
+          btn.style.background = 'var(--accent)';
+          btn.style.color = 'var(--bg)';
+          btn.disabled = false;
+        }, 3000);
+      }
+    } else {
+      alert(d.error || d.message || 'Error guardando ticket');
+    }
+  } catch(e) {
+    alert('Error de conexi\u00f3n');
+  }
+}
+
+function lineCopyTicket(btn) {
+  var picks = window._lineTicketPicks || [];
+  if(!picks.length) return;
+  var text = '\ud83c\udfab BetIQ MX \u2014 Ticket Mov. L\u00ednea\n';
+  text += picks.map(function(p){return '\u2022 ' + p.pick + ' \u2014 ' + p.home + ' vs ' + p.away + ' (' + (p.sport||"").toUpperCase() + ')'}).join('\n');
+  text += '\nPatas: ' + picks.length;
+  try {
+    navigator.clipboard.writeText(text);
+    btn.innerHTML = '\u2705 Copiado!';
+    setTimeout(function(){btn.innerHTML = '\ud83d\udccb Copiar';}, 1500);
+  } catch(e) {
+    btn.innerHTML = 'Error';
+    setTimeout(function(){btn.innerHTML = '\ud83d\udccb Copiar';}, 1500);
+  }
+}
+
+async function showGameLineHistory(gameKey) {
+  var data = await api("/api/line-movement/" + gameKey);
+  if(!data || !data.timeline) return;
+  
+  var overlay = document.getElementById("match-detail-overlay");
+  if(!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "match-detail-overlay";
+    overlay.className = "match-detail-overlay";
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = "flex";
+  
+  var t = data.timeline;
+  var h = '<div class="match-detail-panel" style="max-width:700px;">';
+  h += '<button class="match-detail-close" onclick="document.getElementById(\'match-detail-overlay\').style.display=\'none\';document.body.style.overflow=\'\'">\u2715</button>';
+  h += '<div style="padding:20px;">';
+  h += '<h2 style="color:var(--accent);margin-bottom:4px;">📈 ' + data.home + ' vs ' + data.away + '</h2>';
+  h += '<p style="color:var(--text2);font-size:13px;margin-bottom:16px;">' + data.sport.toUpperCase() + ' · ' + new Date(data.commence_time).toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"}) + ' · ' + data.total_snapshots + ' snapshots</p>';
+  
+  // Table of snapshots
+  h += '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;">';
+  h += '<tr style="border-bottom:2px solid var(--border);">';
+  h += '<th style="padding:8px;text-align:left;color:var(--text2);">Hora</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--accent);">Local</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--text2);">Empate</th>';
+  h += '<th style="padding:8px;text-align:center;color:var(--danger);">Visita</th>';
+  h += '<th style="padding:8px;text-align:center;color:#ff9f43;">Over</th>';
+  h += '<th style="padding:8px;text-align:center;color:#a29bfe;">Under</th>';
+  h += '</tr>';
+  
+  for(var i=0; i<t.timestamps.length; i++) {
+    var time = new Date(t.timestamps[i]).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"});
+    var date = new Date(t.timestamps[i]).toLocaleDateString("es-MX",{day:"numeric",month:"short"});
+    
+    // Highlight changes from previous
+    function cellStyle(arr, idx) {
+      if(idx === 0 || !arr[idx] || !arr[idx-1]) return "";
+      if(arr[idx] < arr[idx-1]) return "color:var(--accent);font-weight:700;";
+      if(arr[idx] > arr[idx-1]) return "color:var(--danger);font-weight:700;";
+      return "";
+    }
+    
+    h += '<tr style="border-bottom:1px solid var(--border);">';
+    h += '<td style="padding:6px 8px;color:var(--text2);">' + date + ' ' + time + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_home,i) + '">' + (t.h2h_home[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_draw,i) + '">' + (t.h2h_draw[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.h2h_away,i) + '">' + (t.h2h_away[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.total_over,i) + '">' + (t.total_over[i]||'-') + '</td>';
+    h += '<td style="padding:6px 8px;text-align:center;' + cellStyle(t.total_under,i) + '">' + (t.total_under[i]||'-') + '</td>';
+    h += '</tr>';
+  }
+  h += '</table></div>';
+  
+  // Legend
+  h += '<div style="margin-top:12px;font-size:11px;color:var(--text3);">';
+  h += '<span style="color:var(--accent);">▼ Verde = odds bajando (dinero entrando)</span> · ';
+  h += '<span style="color:var(--danger);">▲ Rojo = odds subiendo</span>';
+  h += '</div>';
+  
+  h += '</div></div>';
+  overlay.innerHTML = h;
+  document.body.style.overflow = "hidden";
+}

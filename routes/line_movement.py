@@ -685,24 +685,28 @@ def _build_auto_tickets(movements):
                 tickets.append(t_full)
 
 
-        # --- TICKET 4: GOLES (Over/Under best per game) ---
+        # --- TICKET 4: GOLES LIGA (best pick per game - all games) ---
         goles_picks = []
         for s in scored:
             tp = s.get("total_point")
             to_odds = s.get("total_over_odds", 99)
             tu_odds = s.get("total_under_odds", 99)
-            if not tp:
-                continue
-            # Pick Over if favored, Under if favored - ONLY safe odds (< 1.85 = 54%+)
-            if to_odds < tu_odds and to_odds < 1.85:
-                goles_picks.append(make_pick(s, f"Over {tp}", to_odds, f"Mercado favorece Over {round(1/to_odds*100,1)}%"))
-            elif tu_odds < to_odds and tu_odds < 1.85:
-                goles_picks.append(make_pick(s, f"Under {tp}", tu_odds, f"Mercado favorece Under {round(1/tu_odds*100,1)}%"))
-            if len(goles_picks) >= 6:
+            # Try Over/Under first (goles focus)
+            if tp and to_odds < tu_odds and to_odds < 2.2:
+                goles_picks.append(make_pick(s, f"Over {tp}", to_odds, f"Over {round(1/to_odds*100,1)}%"))
+            elif tp and tu_odds < to_odds and tu_odds < 2.2:
+                goles_picks.append(make_pick(s, f"Under {tp}", tu_odds, f"Under {round(1/tu_odds*100,1)}%"))
+            # If no clear Over/Under, use 1X2 favorite
+            elif s["fav_odds"] < 2.2:
+                goles_picks.append(make_pick(s, s["fav_pick"], s["fav_odds"], f"Favorito {s['fav_prob']}%"))
+            # Last resort: draw if likely
+            elif s["draw_prob"] >= 28 and s["draw_odds"] and s["draw_odds"] < 4.0:
+                goles_picks.append(make_pick(s, "Empate", s["draw_odds"], f"Empate probable {s['draw_prob']}%"))
+            if len(goles_picks) >= 7:
                 break
 
         t = make_ticket("Goles Liga", sport, "goles",
-            f"Over/Under donde el mercado tiene opinion clara en {label}", goles_picks)
+            f"Mejor pick por partido de {label} (goles + ganador + empate)", goles_picks)
         if t:
             tickets.append(t)
 
