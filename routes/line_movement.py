@@ -947,8 +947,10 @@ def get_combo_tickets():
                     "boost_style": True,
                 })
 
-            # --- BOOST 3: Star Players combo (no ML, just props) ---
-            star_props = [p for p in all_props if 1.5 <= p["odds"] <= 3.0]
+            # --- BOOST 3: Star Players combo (only safe props, prob > 65%) ---
+            star_props = [p for p in all_props if p["odds"] < 1.55 and p["prob"] >= 64]
+            # Sort by lowest odds (safest first)
+            star_props.sort(key=lambda x: x["odds"])
             used_players = set()
             star_picks = []
             for p in star_props:
@@ -973,7 +975,7 @@ def get_combo_tickets():
                     **base_info,
                     "name": " + ".join(name_parts),
                     "type": "boost_stars",
-                    "desc": f"{sport_label} · Solo jugadores · {match_label}",
+                    "desc": f"{sport_label} · Solo estrellas (>64% cada uno) · {match_label}",
                     "picks": picks,
                     "combined_odds": combo_odds,
                     "boost_style": True,
