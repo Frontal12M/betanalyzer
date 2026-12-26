@@ -698,6 +698,250 @@ def _build_auto_tickets(movements):
     return tickets
 
 
+"""Combo tickets — ML + Player Props in one parlay."""
+
+
+@bp.route("/api/line-movement/combo-tickets")
+def get_combo_tickets():
+    """Generate combo tickets: ML + Player Props for upcoming games."""
+    from routes.props import PROP_MARKETS, PROP_MARKETS_FUTBOL, FUTBOL_ODDS_SPORTS
+
+    sport_filter = request.args.get("sport", "all")
+    history = load_odds_history()
+    now = datetime.now(timezone.utc)
+    combos = []
+
+    # Get games from odds history that haven't started yet
+    upcoming_games = []
+    for gk, game_data in history["snapshots"].items():
+        if sport_filter != "all" and game_data.get("sport", "") != sport_filter:
+            continue
+        try:
+            ct = datetime.fromisoformat(game_data["commence_time"].replace("Z", "+00:00"))
+            if ct > now:
+                odds_list = game_data.get("odds", [])
+                if odds_list:
+                    last = odds_list[-1]
+                    upcoming_games.append({
+                        "game_key": gk,
+                        "home": game_data["home"],
+                        "away": game_data["away"],
+                        "sport": game_data["sport"],
+                        "commence_time": game_data["commence_time"],
+                        "h2h_home": last.get("h2h_home"),
+                        "h2h_away": last.get("h2h_away"),
+                        "total_point": last.get("total_point"),
+                    })
+        except:
+            continue
+
+    # Sort by time, take first 6
+    upcoming_games.sort(key=lambda x: x["commence_time"])
+    upcoming_games = upcoming_games[:6]
+
+    if not upcoming_games:
+        return jsonify({"combos": [], "message": "No hay juegos proximos con datos"})
+
+    sport_labels = {
+        "premier": "Premier", "laliga": "La Liga", "ligamx": "Liga MX",
+        "champions": "Champions", "nba": "NBA", "nfl": "NFL", "nhl": "NHL"
+    }
+
+    for game in upcoming_games:
+        sport = game["sport"]
+        sport_label = sport_labels.get(sport, sport.upper())
+
+        # Determine favorite
+        h_home = game.get("h2h_home") or 99
+        h_away = game.get("h2h_away") or 99
+        if h_home < h_away:
+            fav_name = game["home"]
+            fav_odds = h_home
+            fav_pick = f"{game['home']} ML"
+        else:
+            fav_name = game["away"]
+            fav_odds = h_away
+            fav_pick = f"{game['away']} ML"
+
+        fav_prob = round(1 / fav_odds * 100, 1) if fav_odds > 0 else 0
+
+        # Get the sport key for the odds API
+        odds_sport_key = SPORTS.get(sport)
+        if not odds_sport_key:
+            continue
+
+        # Fetch events to find the event_id
+        try:
+            resp = requests.get(
+                f"{ODDS_API_BASE}/sports/{odds_sport_key}/events",
+                params={"apiKey": ODDS_API_KEY},
+                timeout=10
+            )
+            track_api("odds_api")
+            if resp.status_code != 200:
+                continue
+
+            event_id = None
+            for ev in resp.json():
+                eh = ev.get("home_team", "").lower()
+                ea = ev.get("away_team", "").lower()
+                gh = game["home"].lower()
+                ga = game["away"].lower()
+                if (gh in eh or eh in gh) and (ga in ea or ea in ga):
+                    event_id = ev["id"]
+                    break
+
+            if not event_id:
+                continue
+
+            # Fetch player props
+            if sport == "futbol":
+                markets_dict = PROP_MARKETS_FUTBOL
+            else:
+                markets_dict = PROP_MARKETS.get(sport, {})
+
+            if not markets_dict:
+                continue
+
+            market_keys = ",".join(markets_dict.keys())
+            resp = requests.get(
+                f"{ODDS_API_BASE}/sports/{odds_sport_key}/events/{event_id}/odds",
+                params={
+                    "apiKey": ODDS_API_KEY,
+                    "regions": "us",
+                    "markets": market_keys,
+                    "oddsFormat": "decimal"
+                },
+                timeout=15
+            )
+            track_api("odds_api")
+            if resp.status_code != 200:
+                continue
+
+            data = resp.json()
+            bookmakers = data.get("bookmakers", [])
+
+            # Collect best props
+            props = {}
+            for bk in bookmakers:
+                for mkt in bk.get("markets", []):
+                    mkt_key = mkt.get("key", "")
+                    mkt_label = markets_dict.get(mkt_key, mkt_key)
+                    for outcome in mkt.get("outcomes", []):
+                        if outcome.get("name") not in ("Over", "Yes"):
+                            continue
+                        player = outcome.get("description", "")
+                        price = outcome.get("price", 0)
+                        point = outcome.get("point")
+                        if not player or price <= 1:
+                            continue
+
+                        prop_id = f"{player}_{mkt_key}_{point}"
+                        if prop_id not in props or price > props[prop_id]["odds"]:
+                            props[prop_id] = {
+                                "player": player,
+                                "market": mkt_label,
+                                "market_key": mkt_key,
+                                "line": point,
+                                "odds": round(price, 3),
+                                "prob": round(1 / price * 100, 1) if price > 0 else 0,
+                            }
+
+            if not props:
+                continue
+
+            # Sort props by probability (safest first)
+            sorted_props = sorted(props.values(), key=lambda x: x["odds"])
+
+            # Build combo tickets for this game
+            # COMBO 1: Seguro — ML + safest prop
+            safe_props = [p for p in sorted_props if p["odds"] < 1.8 and p["prob"] >= 55]
+            if safe_props and fav_prob >= 50:
+                picks = [
+                    {
+                        "pick": fav_pick,
+                        "odds": round(fav_odds, 3),
+                        "type": "ML",
+                        "prob": fav_prob
+                    }
+                ]
+                # Add 1-2 safest props
+                for p in safe_props[:2]:
+                    line_str = f" {p['line']}+" if p['line'] else ""
+                    picks.append({
+                        "pick": f"{p['player']} {p['market']}{line_str}",
+                        "odds": p["odds"],
+                        "type": "prop",
+                        "prob": p["prob"]
+                    })
+
+                combined = 1
+                for pk in picks:
+                    combined *= pk["odds"]
+
+                combos.append({
+                    "name": f"{sport_label}: {game['home']} vs {game['away']}",
+                    "sport": sport,
+                    "type": "combo_safe",
+                    "desc": f"ML + Props seguros",
+                    "home": game["home"],
+                    "away": game["away"],
+                    "start_time": game["commence_time"],
+                    "picks": picks,
+                    "combined_odds": round(combined, 2)
+                })
+
+            # COMBO 2: Value — ML + medium risk prop
+            value_props = [p for p in sorted_props if 1.5 <= p["odds"] <= 3.0]
+            if value_props and fav_prob >= 45:
+                picks = [
+                    {
+                        "pick": fav_pick,
+                        "odds": round(fav_odds, 3),
+                        "type": "ML",
+                        "prob": fav_prob
+                    }
+                ]
+                added_markets = set()
+                for p in value_props:
+                    if p["market_key"] not in added_markets and len(picks) < 4:
+                        line_str = f" {p['line']}+" if p['line'] else ""
+                        picks.append({
+                            "pick": f"{p['player']} {p['market']}{line_str}",
+                            "odds": p["odds"],
+                            "type": "prop",
+                            "prob": p["prob"]
+                        })
+                        added_markets.add(p["market_key"])
+
+                if len(picks) >= 3:
+                    combined = 1
+                    for pk in picks:
+                        combined *= pk["odds"]
+
+                    combos.append({
+                        "name": f"{sport_label}: {game['home']} vs {game['away']}",
+                        "sport": sport,
+                        "type": "combo_value",
+                        "desc": f"ML + Props variados — mayor pago",
+                        "home": game["home"],
+                        "away": game["away"],
+                        "start_time": game["commence_time"],
+                        "picks": picks,
+                        "combined_odds": round(combined, 2)
+                    })
+
+        except Exception as e:
+            print(f"[Combo] Error {game['home']} vs {game['away']}: {e}")
+            continue
+
+    return jsonify({
+        "combos": combos,
+        "total_games_checked": len(upcoming_games),
+        "generated_at": datetime.now(timezone.utc).isoformat()
+    })
+
+
 @bp.route("/api/line-movement/<game_key>")
 def get_game_line_history(game_key):
     """Get detailed line history for a specific game"""

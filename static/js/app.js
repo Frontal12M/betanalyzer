@@ -2839,6 +2839,19 @@ async function loadLineMovements(sportFilter) {
     html += '</div></div>';
   }
 
+  // ===== COMBO ML + PROPS =====
+  html += '<div style="margin-bottom:18px;">';
+  html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">';
+  html += '<div style="display:flex;align-items:center;gap:8px;">';
+  html += '<div style="width:3px;height:16px;background:#ff9f43;border-radius:2px;"></div>';
+  html += '<h3 style="font-size:13px;font-weight:700;color:var(--text);text-transform:uppercase;letter-spacing:0.5px;">\u{1F3AF} Combos ML + Player Props</h3>';
+  html += '</div>';
+  html += '<button onclick="loadComboTickets()" style="padding:6px 14px;border-radius:8px;border:1px solid #ff9f43;background:rgba(255,159,67,0.12);color:#ff9f43;font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">\u26A1 Generar Combos</button>';
+  html += '</div>';
+  html += '<div id="comboTicketsContent" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;">';
+  html += '<div style="text-align:center;padding:16px;color:var(--text2);font-size:12px;grid-column:1/-1;">Dale click a \u26A1 Generar Combos para armar parlays ML + TDs, Yardas, Goles</div>';
+  html += '</div></div>';
+
   // ===== TICKET GENERATOR PANEL =====
   html += '<div style="background:linear-gradient(135deg,rgba(0,212,170,0.06),rgba(0,102,255,0.06));border:1px solid rgba(0,212,170,0.2);border-radius:14px;padding:16px;margin-bottom:18px;">';
   html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">';
@@ -2990,6 +3003,80 @@ async function loadLineMovements(sportFilter) {
 }
 
 // ===== LINE TICKET FUNCTIONS =====
+
+
+
+async function loadComboTickets(sportFilter) {
+  var container = document.getElementById("comboTicketsContent");
+  if(!container) return;
+  container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">Cargando combos ML + Props...</div>';
+  var url = "/api/line-movement/combo-tickets";
+  if(sportFilter) url += "?sport=" + sportFilter;
+  var data = await api(url);
+  if(!data || !data.combos || !data.combos.length) {
+    container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text2);">No hay combos disponibles. Necesita partidos proximos con player props.</div>';
+    return;
+  }
+  window._comboTickets = data.combos;
+  var html = '';
+  var typeColors = {combo_safe:"#00d4aa",combo_value:"#ff9f43"};
+  var typeLabels = {combo_safe:"SEGURO",combo_value:"VALUE"};
+  data.combos.forEach(function(tk, idx) {
+    var color = typeColors[tk.type] || "#4dabf7";
+    var label = typeLabels[tk.type] || "COMBO";
+    html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;border-top:3px solid ' + color + ';">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">';
+    html += '<div style="font-weight:800;font-size:13px;">' + tk.name + '</div>';
+    html += '<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:5px;background:' + color + '20;color:' + color + ';">' + label + '</span>';
+    html += '</div>';
+    html += '<div style="font-size:10px;color:var(--text2);margin-bottom:10px;">' + tk.desc + '</div>';
+    tk.picks.forEach(function(p) {
+      var icon = p.type === "ML" ? "\u{1F3C6}" : "\u{1F3AF}";
+      var pickColor = p.type === "ML" ? "var(--accent)" : "#ff9f43";
+      html += '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+      html += '<div><span style="margin-right:4px;">' + icon + '</span><strong>' + p.pick + '</strong>';
+      if(p.prob) html += ' <span style="font-size:10px;color:var(--text2);">(' + p.prob + '%)</span>';
+      html += '</div>';
+      html += '<span style="font-family:var(--mono);color:' + pickColor + ';font-weight:700;">@ ' + p.odds + '</span>';
+      html += '</div>';
+    });
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
+    html += '<div><div style="font-size:10px;color:var(--text2);">Momio combinado</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:' + color + ';">@ ' + tk.combined_odds + '</div></div>';
+    html += '<div style="text-align:right;"><div style="font-size:10px;color:var(--text2);">$100 \u2192</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:var(--accent);">$' + Math.round(tk.combined_odds * 100) + '</div></div>';
+    html += '</div>';
+    html += '<button id="comboSave' + idx + '" onclick="saveComboTicket(' + idx + ')" style="width:100%;margin-top:10px;padding:9px;border-radius:8px;border:none;background:' + color + ';color:var(--bg);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u{1F4BE} Guardar Combo</button>';
+    html += '</div>';
+  });
+  container.innerHTML = html;
+}
+
+async function saveComboTicket(idx) {
+  var tk = (window._comboTickets || [])[idx];
+  if(!tk) return;
+  var btn = document.getElementById("comboSave" + idx);
+  if(btn) { btn.innerHTML = "Guardando..."; btn.disabled = true; }
+  var payload = {
+    picks: tk.picks.map(function(p) {
+      return {pick: p.pick, match: tk.home + " vs " + tk.away, sport: tk.sport, home: tk.home, away: tk.away, odds_decimal: p.odds, start_time: tk.start_time || ""};
+    }),
+    combined_odds: tk.combined_odds,
+    legs: tk.picks.length,
+    amount: 100,
+    source: "combo_ml_props",
+    strategy: tk.name + " " + (tk.type === "combo_safe" ? "Seguro" : "Value")
+  };
+  try {
+    var resp = await fetch("/api/tickets/save", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+    var d = await resp.json();
+    if(d.success || d.ticket_id) {
+      if(btn) { btn.innerHTML = "\u2705 Guardado!"; btn.style.background = "rgba(0,212,170,0.2)"; btn.style.color = "var(--accent)"; }
+    } else {
+      if(btn) { btn.innerHTML = d.error || "Error"; btn.disabled = false; }
+    }
+  } catch(e) {
+    if(btn) { btn.innerHTML = "Error"; btn.disabled = false; }
+  }
+}
 
 
 async function saveAutoTicket(idx) {
