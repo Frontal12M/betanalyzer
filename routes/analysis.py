@@ -691,6 +691,9 @@ def generate_full_ticket(home_name, away_name):
 
     picks.sort(key=lambda x: x["probability"], reverse=True)
 
+    # Sort picks by probability descending, take best ones
+    picks.sort(key=lambda x: x["probability"], reverse=True)
+    
     combined_prob = 1
     for p in picks[:4]:
         combined_prob *= (p["probability"] / 100)
@@ -749,6 +752,89 @@ def generate_full_ticket(home_name, away_name):
             if "Over" in p["pick"] and "2.5" in p["pick"]:
                 p["probability"] = max(p["probability"] - 5, 40)
                 p["reasoning"] += f" ⚠️ {key_injured} lesionados."
+
+    # --- BUILD FULL PARLAY ---
+    def _build_full_parlay(match_picks, p_picks):
+        """Build a comprehensive parlay combining match picks + player picks."""
+        parlays = []
+        
+        # Sort match picks by probability
+        sorted_match = sorted(match_picks, key=lambda x: x["probability"], reverse=True)
+        # Sort player picks by probability
+        sorted_player = sorted(p_picks, key=lambda x: x["probability"], reverse=True) if p_picks else []
+        
+        # PARLAY 1: SEGURO (best 2 match picks + best player pick)
+        safe_picks = []
+        for p in sorted_match[:2]:
+            if p["probability"] >= 60:
+                safe_picks.append({"pick": p["pick"], "probability": p["probability"], "market": p.get("market", ""), "icon": p.get("icon", "")})
+        if sorted_player:
+            best_player = sorted_player[0]
+            if best_player["probability"] >= 40:
+                safe_picks.append({"pick": best_player["pick"], "probability": best_player["probability"], "market": best_player.get("market", "jugador"), "icon": "\u26bd"})
+        
+        if len(safe_picks) >= 2:
+            cp = 1
+            for sp in safe_picks:
+                cp *= sp["probability"] / 100
+            cp = round(cp * 100, 1)
+            co = round(1 / (cp / 100) * 0.92, 2) if cp > 0 else 1
+            parlays.append({
+                "name": "Seguro",
+                "type": "safe",
+                "picks": safe_picks,
+                "combined_probability": cp,
+                "combined_odds": co,
+                "stake": 100,
+                "potential_return": round(100 * co, 2)
+            })
+        
+        # PARLAY 2: COMPLETO (match + multiple players)
+        full_picks = []
+        for p in sorted_match[:2]:
+            if p["probability"] >= 50:
+                full_picks.append({"pick": p["pick"], "probability": p["probability"], "market": p.get("market", ""), "icon": p.get("icon", "")})
+        for pp in sorted_player[:2]:
+            if pp["probability"] >= 25:
+                full_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "\u{1f3af}"})
+        
+        if len(full_picks) >= 3:
+            cp = 1
+            for sp in full_picks:
+                cp *= sp["probability"] / 100
+            cp = round(cp * 100, 1)
+            co = round(1 / (cp / 100) * 0.92, 2) if cp > 0 else 1
+            parlays.append({
+                "name": "Completo",
+                "type": "full",
+                "picks": full_picks,
+                "combined_probability": cp,
+                "combined_odds": co,
+                "stake": 75,
+                "potential_return": round(75 * co, 2)
+            })
+        
+        # PARLAY 3: AGRESIVO (all player picks)
+        if len(sorted_player) >= 2:
+            agg_picks = []
+            for pp in sorted_player[:3]:
+                agg_picks.append({"pick": pp["pick"], "probability": pp["probability"], "market": pp.get("market", "jugador"), "icon": "\u{1f525}"})
+            cp = 1
+            for sp in agg_picks:
+                cp *= sp["probability"] / 100
+            cp = round(cp * 100, 1)
+            co = round(1 / (cp / 100) * 0.92, 2) if cp > 0 else 1
+            parlays.append({
+                "name": "Solo Jugadores",
+                "type": "players",
+                "picks": agg_picks,
+                "combined_probability": cp,
+                "combined_odds": co,
+                "stake": 50,
+                "potential_return": round(50 * co, 2)
+            })
+        
+        return parlays
 
     # --- PLAYER ANALYSIS ---
     from services.football_api import get_player_stats
@@ -878,6 +964,7 @@ def generate_full_ticket(home_name, away_name):
             "recommended_stake": 75 if combined_prob >= 30 else 50,
             "potential_return": round((75 if combined_prob >= 30 else 50) * combined_odds, 2)
         },
+        "full_parlay": _build_full_parlay(picks, player_picks),
         "stats_summary": {
             "goals_expected": goals_expected, "corners_expected": total_corners,
             "shots_expected": total_shots, "cards_expected": total_cards,

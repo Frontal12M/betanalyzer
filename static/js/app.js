@@ -2794,6 +2794,50 @@ async function generateFullTicket(){
   }
 
 
+  // ===== FULL PARLAY OPTIONS =====
+  if(data.full_parlay && data.full_parlay.length) {
+    html+='<div style="padding:16px 20px;">';
+    html+='<h3 style="color:#8b5cf6;margin-bottom:12px;">\u{1F3AB} Parlays Armados</h3>';
+    html+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;">';
+    
+    var parlayColors = {safe:"var(--accent)",full:"#8b5cf6",players:"#ff9f43"};
+    var parlayLabels = {safe:"SEGURO",full:"COMPLETO",players:"JUGADORES"};
+    var parlayIcons = {safe:"\u{1f7e2}",full:"\u{1f7e3}",players:"\u{1f525}"};
+    
+    data.full_parlay.forEach(function(parlay, idx) {
+      var color = parlayColors[parlay.type] || "var(--accent)";
+      var label = parlayLabels[parlay.type] || parlay.name;
+      var icon = parlayIcons[parlay.type] || "";
+      
+      html+='<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;border-top:3px solid '+color+';">';
+      html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+      html+='<div style="font-weight:800;font-size:14px;">'+icon+' '+parlay.name+'</div>';
+      html+='<span style="font-size:9px;font-weight:700;padding:2px 7px;border-radius:5px;background:'+color+'20;color:'+color+';text-transform:uppercase;">'+label+'</span>';
+      html+='</div>';
+      
+      parlay.picks.forEach(function(p) {
+        var probColor = p.probability >= 50 ? "var(--accent)" : p.probability >= 30 ? "var(--warning)" : "var(--danger)";
+        html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">';
+        html+='<div><strong>'+(p.icon||"")+' '+p.pick+'</strong></div>';
+        html+='<span style="font-family:var(--mono);font-weight:700;color:'+probColor+';">'+p.probability+'%</span>';
+        html+='</div>';
+      });
+      
+      html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">';
+      html+='<div><div style="font-size:10px;color:var(--text2);">Momio</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:'+color+';">@'+parlay.combined_odds+'</div></div>';
+      html+='<div style="text-align:center;"><div style="font-size:10px;color:var(--text2);">Prob.</div><div style="font-family:var(--mono);font-weight:700;font-size:14px;">'+parlay.combined_probability+'%</div></div>';
+      html+='<div style="text-align:right;"><div style="font-size:10px;color:var(--text2);">$'+parlay.stake+'</div><div style="font-family:var(--mono);font-weight:800;font-size:16px;color:var(--accent);">\u2192 $'+parlay.potential_return+'</div></div>';
+      html+='</div>';
+      
+      html+='<button onclick="saveFullParlay('+idx+')" id="saveParlay'+idx+'" style="width:100%;margin-top:8px;padding:9px;border-radius:8px;border:none;background:'+color+';color:var(--bg);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);">\u{1F4BE} Guardar Parlay</button>';
+      html+='</div>';
+    });
+    html+='</div></div>';
+    
+    window._fullParlays = data.full_parlay;
+  }
+
+
   // Ticket summary footer
   html+='<div style="background:var(--surface2);padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">';
   html+='<div>';
@@ -2817,6 +2861,29 @@ async function generateFullTicket(){
   // Store for saving
   window._fullTicketData={picks:picks,ticket:ticket,home:hName,away:aName};
   el.innerHTML=html;
+}
+
+
+async function saveFullParlay(idx) {
+  var p = (window._fullParlays||[])[idx];
+  if(!p) return;
+  var d = window._fullTicketData;
+  var btn = document.getElementById("saveParlay"+idx);
+  if(btn){btn.innerHTML="Guardando...";btn.disabled=true;}
+  var payload = {
+    picks: p.picks.map(function(pk){
+      return {pick:pk.pick, match:(d?d.home+" vs "+d.away:""), home:d?d.home:"", away:d?d.away:"", sport:"futbol", odds_decimal:round2(1/(pk.probability/100)*0.92), confidence_score:pk.probability};
+    }),
+    combined_odds: p.combined_odds,
+    amount: p.stake,
+    strategy: "TICKET COMPLETO " + p.name.toUpperCase()
+  };
+  var resp = await fetch("/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).then(function(r){return r.json()}).catch(function(){return null});
+  if(resp&&(resp.ok||resp.id||resp.success||resp.ticket_id)){
+    if(btn){btn.innerHTML="\u2705 Guardado!";btn.style.opacity="0.7";}
+  } else {
+    if(btn){btn.innerHTML="\u274C Error";btn.disabled=false;}
+  }
 }
 
 async function saveFullTicket(){
