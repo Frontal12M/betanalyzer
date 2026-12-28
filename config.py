@@ -44,6 +44,7 @@ SPORTS = {
     "champions": "soccer_uefa_champs_league",
     "copadelrey": "soccer_spain_copa_del_rey",
     "championship": "soccer_efl_champ",
+    "portugal": "soccer_portugal_primeira_liga",
     "ligue1": "soccer_france_ligue_one",
     "carabao": "soccer_england_efl_cup",
 }
