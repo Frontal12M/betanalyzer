@@ -597,7 +597,7 @@ def _build_auto_tickets(movements):
             })
 
         # Detect if this is a football sport
-        futbol_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls", "carabao", "copaitalia", "dfbpokal"}
+        futbol_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls", "carabao", "copaitalia", "dfbpokal", "championship"}
         is_futbol = sport in futbol_set
 
         # Check form for football teams (filter out teams on bad streaks)
@@ -934,7 +934,7 @@ def get_combo_tickets():
                 continue
 
             # Fetch player props
-            futbol_sports = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls"}
+            futbol_sports = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls", "championship"}
             if sport == "futbol" or sport in futbol_sports:
                 markets_dict = PROP_MARKETS_FUTBOL
             else:

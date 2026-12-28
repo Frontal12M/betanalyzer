@@ -43,6 +43,9 @@ SPORTS = {
     "bundesliga": "soccer_germany_bundesliga",
     "champions": "soccer_uefa_champs_league",
     "copadelrey": "soccer_spain_copa_del_rey",
+    "championship": "soccer_efl_champ",
+    "ligue1": "soccer_france_ligue_one",
+    "carabao": "soccer_england_efl_cup",
 }
 
 # Live APIs (API-Sports)
