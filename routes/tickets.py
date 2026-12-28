@@ -61,7 +61,21 @@ def _resolve_pick_score(pick, scores_cache):
                 yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
                 today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
                 league_id = FOOTBALL_LEAGUES.get(sport)
-                all_fix = []
+                # If sport is generic "futbol", try all football leagues
+                if not league_id and sport in ("futbol", "football", ""):
+                    all_fix = []
+                    for d in [yesterday, today]:
+                        for lid in FOOTBALL_LEAGUES.values():
+                            try:
+                                resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
+                                    headers=headers, params={"league": lid, "season": 2026, "date": d}, timeout=10)
+                                track_api("sports_api")
+                                if resp.status_code == 200:
+                                    all_fix.extend(resp.json().get("response", []))
+                            except:
+                                pass
+                else:
+                    all_fix = []
                 if league_id:
                     for d in [yesterday, today]:
                         resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",

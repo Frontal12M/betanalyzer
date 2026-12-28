@@ -489,6 +489,38 @@ def get_line_movements():
     })
 
 
+def _check_team_form(team_name, sport):
+    """Check team recent form. Returns dict with wins/draws/losses from last 5, or None."""
+    try:
+        football_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1"}
+        if sport not in football_set:
+            return None
+        from services.football_api import search_team, get_team_fixtures
+        teams = search_team(team_name)
+        if not teams:
+            return None
+        team_id = teams[0].get("team", {}).get("id")
+        if not team_id:
+            return None
+        fixtures = get_team_fixtures(team_id, last=5)
+        if not fixtures:
+            return None
+        wins, draws, losses = 0, 0, 0
+        for fix in fixtures:
+            goals = fix.get("goals", {})
+            home_team = fix.get("teams", {}).get("home", {})
+            if home_team.get("id") == team_id:
+                h, a = goals.get("home", 0) or 0, goals.get("away", 0) or 0
+            else:
+                a, h = goals.get("home", 0) or 0, goals.get("away", 0) or 0
+            if h > a: wins += 1
+            elif h == a: draws += 1
+            else: losses += 1
+        return {"wins": wins, "draws": draws, "losses": losses, "form_score": wins * 3 + draws}
+    except:
+        return None
+
+
 def _build_auto_tickets(movements):
     """Auto-generate ready-made tickets grouped by sport from current odds."""
     # Group games by sport
@@ -564,6 +596,25 @@ def _build_auto_tickets(movements):
                 "h_away": h_away,
             })
 
+        # Detect if this is a football sport
+        futbol_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga", "seriea", "ligue1", "mls", "carabao", "copaitalia", "dfbpokal"}
+        is_futbol = sport in futbol_set
+
+        # Check form for football teams (filter out teams on bad streaks)
+        if is_futbol:
+            form_cache = {}
+            for s in scored:
+                fav_name = s["fav_pick"].replace(" ML", "")
+                if fav_name not in form_cache:
+                    form = _check_team_form(fav_name, sport)
+                    form_cache[fav_name] = form
+                s["form"] = form_cache.get(fav_name)
+                # If team lost 3+ of last 5, mark as bad form
+                if s["form"] and s["form"]["losses"] >= 3:
+                    s["bad_form"] = True
+                else:
+                    s["bad_form"] = False
+
         # Sort by favorite probability (strongest first)
         scored.sort(key=lambda x: x["fav_prob"], reverse=True)
 
@@ -595,21 +646,36 @@ def _build_auto_tickets(movements):
                 "combined_odds": round(combined, 2)
             }
 
-        # --- TICKET 1: 100% SEGURO (only odds < 1.55 — the safest) ---
-        ultra_safe = [s for s in scored if s["fav_odds"] < 1.55]
+        # --- TICKET 1: 100% SEGURO (only odds < 1.50 — the safest) ---
+        ultra_safe = [s for s in scored if s["fav_odds"] < 1.50 and not s.get("bad_form")]
         if len(ultra_safe) >= 2:
-            picks = [make_pick(s, s["fav_pick"], s["fav_odds"]) for s in ultra_safe[:5]]
+            picks = []
+            for s in ultra_safe[:5]:
+                if is_futbol and s["draw_odds"] and s["draw_odds"] < 99:
+                    # Double Chance for football: favorite or draw
+                    dc_odds = round(1 / (1/s["fav_odds"] + 1/s["draw_odds"]), 3) if s["draw_odds"] else s["fav_odds"]
+                    dc_pick = f"{s['fav_pick'].replace(' ML','')} o Empate"
+                    picks.append(make_pick(s, dc_pick, dc_odds, f"DC {round(1/dc_odds*100,1)}%"))
+                else:
+                    picks.append(make_pick(s, s["fav_pick"], s["fav_odds"]))
             t = make_ticket("100% Seguro", sport, "ultra_safe",
-                f"Solo los favoritos MAS fuertes de {label} (prob > 65%)", picks)
+                f"Solo los favoritos MAS fuertes de {label} (prob > 65%)" + (" — Double Chance" if is_futbol else ""), picks)
             if t:
                 tickets.append(t)
 
         # --- TICKET 2: SEGURO (odds < 2.0) ---
-        safe = [s for s in scored if s["fav_odds"] < 1.75]
+        safe = [s for s in scored if s["fav_odds"] < 1.75 and not s.get("bad_form")]
         if len(safe) >= 2:
-            picks = [make_pick(s, s["fav_pick"], s["fav_odds"]) for s in safe[:5]]
+            picks = []
+            for s in safe[:5]:
+                if is_futbol and s["draw_odds"] and s["draw_odds"] < 99:
+                    dc_odds = round(1 / (1/s["fav_odds"] + 1/s["draw_odds"]), 3) if s["draw_odds"] else s["fav_odds"]
+                    dc_pick = f"{s['fav_pick'].replace(' ML','')} o Empate"
+                    picks.append(make_pick(s, dc_pick, dc_odds, f"DC {round(1/dc_odds*100,1)}%"))
+                else:
+                    picks.append(make_pick(s, s["fav_pick"], s["fav_odds"]))
             t = make_ticket("Seguro", sport, "safe",
-                f"Favoritos fuertes de {label}", picks)
+                f"Favoritos fuertes de {label}" + (" — Double Chance" if is_futbol else ""), picks)
             if t:
                 tickets.append(t)
 
