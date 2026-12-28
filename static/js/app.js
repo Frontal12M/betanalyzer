@@ -3135,6 +3135,20 @@ async function loadLineMovements(sportFilter) {
           p = p.replace(/Under/g, '<span style="color:#a29bfe;font-weight:600;">Under</span>');
           html += p;
         });
+        // Stats line (corners, shots, cards)
+        if(m.stats_line) {
+          html += '<div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">';
+          m.stats_line.split(" | ").forEach(function(s) {
+            var icon = "";
+            var color = "var(--text2)";
+            if(s.indexOf("goles") >= 0) { icon = "\u26bd"; color = "var(--accent)"; }
+            else if(s.indexOf("corners") >= 0) { icon = "\u{1F6A9}"; color = "#ff9f43"; }
+            else if(s.indexOf("tiros") >= 0) { icon = "\u{1F3AF}"; color = "#a29bfe"; }
+            else if(s.indexOf("tarjetas") >= 0) { icon = "\u{1F7E8}"; color = "var(--warning)"; }
+            html += '<span style="background:rgba(255,255,255,.06);padding:2px 8px;border-radius:6px;font-size:10px;color:'+color+';font-weight:600;">'+icon+" "+s+'</span>';
+          });
+          html += '</div>';
+        }
         html += '</div>';
       }
 

@@ -40,6 +40,49 @@ def _game_key(home, away):
 
 
 
+def _get_football_stats(home, away, sport):
+    """Get predicted stats from API-Sports."""
+    try:
+        football_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga",
+                        "seriea", "ligue1", "championship", "portugal", "carabao", "copaitalia"}
+        if sport not in football_set:
+            return None
+        from services.football_api import get_fixture_by_teams, get_predictions
+        from config import FOOTBALL_LEAGUES
+        league_id = FOOTBALL_LEAGUES.get(sport)
+        if not league_id:
+            return None
+        fixture = get_fixture_by_teams(home, away, league_id)
+        if not fixture:
+            return None
+        fix_id = fixture.get("fixture", {}).get("id")
+        if not fix_id:
+            return None
+        preds = get_predictions(fix_id)
+        if not preds:
+            return None
+        pred = preds[0] if isinstance(preds, list) and preds else preds
+        stats = {}
+        home_goals = pred.get("predictions", {}).get("goals", {}).get("home")
+        away_goals = pred.get("predictions", {}).get("goals", {}).get("away")
+        if home_goals and away_goals:
+            try:
+                stats["goals_expected"] = round(float(home_goals) + float(away_goals), 1)
+            except:
+                pass
+        teams_data = pred.get("teams", {})
+        for side in ["home", "away"]:
+            team = teams_data.get(side, {})
+            goals_info = team.get("league", {}).get("goals", {})
+            if goals_info:
+                for_avg = goals_info.get("for", {}).get("average", {}).get("total")
+                if for_avg:
+                    stats[f"{side}_goals_avg"] = for_avg
+        return stats if stats else None
+    except:
+        return None
+
+
 def _generate_analysis(game_data, last_snapshot, moves):
     """Generate a mini-analysis for each game based on current odds and movements."""
     home = game_data["home"]
@@ -453,6 +496,31 @@ def get_line_movements():
             entry["analysis"] = mini_analysis
         if recommendation:
             entry["recommendation"] = recommendation
+
+        # Add football stats (corners, shots, cards estimates)
+        sport_key = game_data.get("sport", "")
+        fb_stats = _get_football_stats(game_data["home"], game_data["away"], sport_key)
+        if fb_stats:
+            entry["football_stats"] = fb_stats
+            stats_parts = []
+            ge = fb_stats.get("goals_expected")
+            if ge:
+                stats_parts.append(str(ge) + " goles")
+            h_avg = fb_stats.get("home_goals_avg")
+            a_avg = fb_stats.get("away_goals_avg")
+            if h_avg and a_avg:
+                try:
+                    total_avg = float(h_avg) + float(a_avg)
+                    corners_est = round(total_avg * 4.2, 1)
+                    shots_est = round(total_avg * 4.8, 1)
+                    cards_est = round(total_avg * 1.6, 1)
+                    stats_parts.append(str(corners_est) + " corners")
+                    stats_parts.append(str(shots_est) + " tiros")
+                    stats_parts.append(str(cards_est) + " tarjetas")
+                except:
+                    pass
+            if stats_parts:
+                entry["stats_line"] = " | ".join(stats_parts)
 
         movements.append(entry)
 
