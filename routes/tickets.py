@@ -159,8 +159,14 @@ def generate_ticket():
 @bp.route("/api/tickets", methods=["GET"])
 def get_tickets():
     data = load_tickets()
-    stats = {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0}
+    show_archived = flask_request.args.get("archived") == "true"
+    stats = {"total_bet": 0, "total_won": 0, "wins": 0, "losses": 0, "pending": 0, "archived": 0}
+    visible = []
     for t in data["tickets"]:
+        is_archived = t.get("archived", False)
+        if is_archived:
+            stats["archived"] += 1
+        # Stats include everything (archived or not)
         stats["total_bet"] += t.get("amount", 0)
         if t["status"] == "won":
             stats["wins"] += 1
@@ -169,6 +175,10 @@ def get_tickets():
             stats["losses"] += 1
         else:
             stats["pending"] += 1
+        # Only show non-archived tickets (unless ?archived=true)
+        if not is_archived or show_archived:
+            visible.append(t)
+    data["tickets"] = visible
     data["stats"] = stats
     profit = stats["total_won"] - stats["total_bet"]
     total_decided = stats["wins"] + stats["losses"]
@@ -176,6 +186,18 @@ def get_tickets():
     data["stats"]["roi"] = round((profit / stats["total_bet"]) * 100, 1) if stats["total_bet"] > 0 else 0
     data["stats"]["win_rate"] = round((stats["wins"] / total_decided) * 100, 1) if total_decided > 0 else 0
     return jsonify(data)
+
+
+@bp.route("/api/tickets/archive-lost", methods=["POST"])
+def archive_lost():
+    data = load_tickets()
+    count = 0
+    for t in data["tickets"]:
+        if t.get("status") == "lost" and not t.get("archived"):
+            t["archived"] = True
+            count += 1
+    save_tickets(data)
+    return jsonify({"archived": count})
 
 
 @bp.route("/api/tickets/save", methods=["POST"])
