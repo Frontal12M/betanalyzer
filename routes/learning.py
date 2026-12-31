@@ -81,11 +81,18 @@ def analyze_all_tickets():
         for pick in ticket.get("picks", []):
             pick_text = pick.get("pick", "")
             sport = pick.get("sport", "unknown")
-            confidence = pick.get("confidence_score", pick.get("probability", 50))
+            # Try multiple fields for confidence
+            confidence = pick.get("confidence_score") or pick.get("probability") or 0
+            if not confidence and pick.get("odds_decimal") and pick.get("odds_decimal") > 0:
+                confidence = round(1 / pick["odds_decimal"] * 100, 1)
+            if not confidence:
+                confidence = pick.get("home_prob") or pick.get("away_prob") or 50
             won = pick.get("won")
 
             pick_lower = pick_text.lower()
-            is_team_pick = not any(x in pick_lower for x in ["over", "under", "btts", "empate", "draw"])
+            # Exclude: Over/Under, BTTS, draws, AND player props (yds, td, puntos, asistencias, gol, etc.)
+            prop_keywords = ["over", "under", "btts", "empate", "draw", "yds", "td", "puntos", "asistencias", "gol ", "anota", "carrera", "recepcion", "pase"]
+            is_team_pick = not any(x in pick_lower for x in prop_keywords)
 
             if is_team_pick and won is not None:
                 team_name = pick_text.replace(" o Empate", "").replace(" ML", "").replace(" Gana", "").strip()
