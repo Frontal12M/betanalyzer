@@ -3,7 +3,7 @@ const LEAGUES = [
   {key:"all",name:"Todos",live:true},{key:"nba",name:"NBA",live:true},{key:"nfl",name:"NFL",live:true},
   {key:"nhl",name:"NHL",live:true},{key:"laliga",name:"La Liga"},{key:"premier",name:"Premier League"},
   {key:"seriea",name:"Serie A"},{key:"ligamx",name:"Liga MX"},{key:"champions",name:"Champions"},
-  {key:"copadelrey",name:"Copa del Rey"},{key:"copaitalia",name:"Coppa Italia"},{key:"championship",name:"Championship"},{key:"portugal",name:"Liga Portugal"},
+  {key:"copadelrey",name:"Copa del Rey"},{key:"copaitalia",name:"Coppa Italia"},{key:"championship",name:"Championship"},{key:"portugal",name:"Liga Portugal"},{key:"saudi",name:"Saudi Pro League"},
 ];
 
 let activeView = "home";
@@ -925,7 +925,7 @@ function openPickDetail(el) {
   var conf = el.dataset.conf;
   var homeLogo = teamLogoUrl(home) || "";
   var awayLogo = teamLogoUrl(away) || "";
-  var footballSports = ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal","championship","portugal"];
+  var footballSports = ["laliga","premier","seriea","ligamx","champions","copadelrey","bundesliga","copaitalia","ligue1","carabao","dfbpokal","championship","portugal","saudi"];
   if (footballSports.indexOf(sport) >= 0) {
     openMatchDetail(home, away, homeLogo, awayLogo, time, "NS", null, null, sport.toUpperCase(), "");
     return;
@@ -962,7 +962,7 @@ function openPickDetail(el) {
 async function saveMatchPickAsTicket(pick, home, away) {
   var info = window._matchInfo || {};
   // Map league display name to sport key for auto-resolver
-  var leagueToKey = {"LA LIGA":"laliga","LALIGA":"laliga","PREMIER":"premier","PREMIER LEAGUE":"premier","SERIE A":"seriea","BUNDESLIGA":"bundesliga","LIGUE 1":"ligue1","LIGA MX":"ligamx","CHAMPIONS":"champions","CHAMPIONS LEAGUE":"champions","UEFA CHAMPIONS LEAGUE":"champions","COPA DEL REY":"copadelrey","CARABAO":"carabao","CARABAO CUP":"carabao","COPPA ITALIA":"copaitalia","COPA ITALIA":"copaitalia","DFB POKAL":"dfbpokal","CHAMPIONSHIP":"championship","EFL CHAMPIONSHIP":"championship","PORTUGAL":"portugal","PRIMEIRA LIGA":"portugal","LIGA PORTUGAL":"portugal","NFL":"nfl","NBA":"nba","NHL":"nhl","MLS":"mls"};
+  var leagueToKey = {"LA LIGA":"laliga","LALIGA":"laliga","PREMIER":"premier","PREMIER LEAGUE":"premier","SERIE A":"seriea","BUNDESLIGA":"bundesliga","LIGUE 1":"ligue1","LIGA MX":"ligamx","CHAMPIONS":"champions","CHAMPIONS LEAGUE":"champions","UEFA CHAMPIONS LEAGUE":"champions","COPA DEL REY":"copadelrey","CARABAO":"carabao","CARABAO CUP":"carabao","COPPA ITALIA":"copaitalia","COPA ITALIA":"copaitalia","DFB POKAL":"dfbpokal","CHAMPIONSHIP":"championship","EFL CHAMPIONSHIP":"championship","PORTUGAL":"portugal","PRIMEIRA LIGA":"portugal","LIGA PORTUGAL":"portugal","SAUDI":"saudi","SAUDI PRO LEAGUE":"saudi","ROSHN SAUDI LEAGUE":"saudi","NFL":"nfl","NBA":"nba","NHL":"nhl","MLS":"mls"};
   var sportKey = leagueToKey[(info.league||"").toUpperCase()] || info.league || "futbol";
   var resp = await fetch("/api/tickets/save", {
     method: "POST",
@@ -1522,7 +1522,7 @@ async function loadTracker() {
 
   // By Sport
   var sports = data.by_sport || {};
-  var sportNames = {nfl:"🏈 NFL",nba:"🏀 NBA",laliga:"🇪🇸 La Liga",premier:"🏴 Premier",champions:"⭐ Champions",copadelrey:"👑 Copa del Rey",bundesliga:"🇩🇪 Bundesliga",seriea:"🇮🇹 Serie A",ligamx:"🇲🇽 Liga MX",ligue1:"🇫🇷 Ligue 1",portugal:"🇵🇹 Portugal",championship:"🏴 Championship"};
+  var sportNames = {nfl:"🏈 NFL",nba:"🏀 NBA",laliga:"🇪🇸 La Liga",premier:"🏴 Premier",champions:"⭐ Champions",copadelrey:"👑 Copa del Rey",bundesliga:"🇩🇪 Bundesliga",seriea:"🇮🇹 Serie A",ligamx:"🇲🇽 Liga MX",ligue1:"🇫🇷 Ligue 1",portugal:"🇵🇹 Portugal",championship:"🏴 Championship",saudi:"🇸🇦 Saudi Pro League"};
   html += '<div style="padding:0 24px 20px;"><div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden;">';
   html += '<div style="padding:16px 20px;border-bottom:1px solid var(--border);"><h3 style="font-size:15px;">📊 Rendimiento por Deporte / Liga</h3></div>';
   html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="border-bottom:1px solid var(--border);color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:1px;"><th style="text-align:left;padding:12px 16px;">Deporte</th><th style="text-align:center;padding:12px;">Picks</th><th style="text-align:center;padding:12px;">Ganados</th><th style="text-align:center;padding:12px;">Perdidos</th><th style="text-align:center;padding:12px;">Hit Rate</th><th style="text-align:center;padding:12px;">Odds Prom</th></tr></thead><tbody>';
@@ -2951,7 +2951,7 @@ async function loadLineMovements(sportFilter) {
 
   // Sport filter buttons (futbol first)
   html += '<div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">';
-  var filters = [{key:"",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"championship",label:"\ud83c\udff4 Championship"},{key:"portugal",label:"\ud83c\uddf5\ud83c\uddf9 Portugal"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
+  var filters = [{key:"",label:"Todos"},{key:"laliga",label:"\ud83c\uddea\ud83c\uddf8 La Liga"},{key:"premier",label:"\ud83c\udff4 Premier"},{key:"ligamx",label:"\ud83c\uddf2\ud83c\uddfd Liga MX"},{key:"champions",label:"\u2b50 Champions"},{key:"copadelrey",label:"\ud83d\udc51 Copa del Rey"},{key:"championship",label:"\ud83c\udff4 Championship"},{key:"portugal",label:"\ud83c\uddf5\ud83c\uddf9 Portugal"},{key:"saudi",label:"\ud83c\uddf8\ud83c\udde6 Saudi"},{key:"nba",label:"\ud83c\udfc0 NBA"},{key:"nfl",label:"\ud83c\udfc8 NFL"}];
   filters.forEach(function(f) {
     var active = (!sportFilter && f.key==="") || sportFilter===f.key;
     html += '<button onclick="loadLineMovements(\'' + f.key + '\')" style="padding:6px 14px;border-radius:8px;border:1px solid ' + (active?"var(--accent)":"var(--border)") + ';background:' + (active?"rgba(0,212,170,0.12)":"var(--surface)") + ';color:' + (active?"var(--accent)":"var(--text2)") + ';font-weight:600;font-size:12px;cursor:pointer;font-family:var(--font);">' + f.label + '</button>';
@@ -3052,7 +3052,7 @@ async function loadLineMovements(sportFilter) {
   });
 
   // Sport display order: futbol first, then US sports
-  var sportOrder = ["premier","championship","portugal","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"];
+  var sportOrder = ["premier","championship","portugal","saudi","laliga","champions","copadelrey","ligamx","bundesliga","seriea","ligue1","nba","nfl","nhl"];
   var sortedSports = Object.keys(groups).sort(function(a,b) {
     var ia = sportOrder.indexOf(a); if(ia<0) ia = 99;
     var ib = sportOrder.indexOf(b); if(ib<0) ib = 99;

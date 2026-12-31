@@ -50,7 +50,7 @@ def _resolve_pick_score(pick, scores_cache):
                     else:
                         return None
 
-    football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal", "championship", "portugal"}
+    football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal", "championship", "portugal", "saudi"}
     is_football = sport in football_leagues or sport.lower() in ("futbol", "football", "") or "w" in away.lower()[-2:] or "w" in home.lower()[-2:]
     if is_football:
         cache_key = f"apifootball_scores_{sport}"
@@ -349,12 +349,12 @@ def auto_generate_tickets():
         "Copa del Rey": 143, "Copa Italia": 137, "Carabao Cup": 48,
         "DFB Pokal": 529,
         "Champions League": 2,
-        "Championship": 40, "Primeira Liga": 94,
+        "Championship": 40, "Primeira Liga": 94, "Saudi Pro League": 307,
     }
     # Map league_id -> sport key for resolver
     league_to_sport = {140:"laliga", 39:"premier", 135:"seriea", 78:"bundesliga",
         61:"ligue1", 262:"ligamx", 143:"copadelrey", 137:"copaitalia", 48:"carabao",
-        529:"dfbpokal", 2:"champions", 40:"championship", 94:"portugal"}
+        529:"dfbpokal", 2:"champions", 40:"championship", 94:"portugal", 307:"saudi"}
 
     all_fixtures = []
     for league_name, league_id in top_leagues.items():

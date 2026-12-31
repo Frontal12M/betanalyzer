@@ -44,7 +44,7 @@ def _get_football_stats(home, away, sport):
     """Get predicted stats from API-Sports."""
     try:
         football_set = {"premier", "laliga", "ligamx", "champions", "copadelrey", "bundesliga",
-                        "seriea", "ligue1", "championship", "portugal", "carabao", "copaitalia"}
+                        "seriea", "ligue1", "championship", "portugal", "carabao", "copaitalia", "saudi"}
         if sport not in football_set:
             return None
         from services.football_api import get_fixture_by_teams, get_predictions

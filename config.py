@@ -16,7 +16,7 @@ FOOTBALL_LEAGUES = {
     "bundesliga": 78, "ligue1": 61, "ligamx": 262,
     "champions": 2, "copadelrey": 143, "carabao": 48,
     "copaitalia": 137, "dfbpokal": 529,
-    "championship": 40, "portugal": 94,
+    "championship": 40, "portugal": 94, "saudi": 307,
 }
 
 # Cache TTL (optimizado para estirar planes gratis)
@@ -50,6 +50,7 @@ SPORTS = {
     "portugal": "soccer_portugal_primeira_liga",
     "ligue1": "soccer_france_ligue_one",
     "carabao": "soccer_england_efl_cup",
+    "saudi": "soccer_saudi_arabia_pro_league",
 }
 
 # Live APIs (API-Sports)
