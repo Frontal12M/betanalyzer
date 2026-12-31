@@ -87,22 +87,26 @@
           "pick": "Barcelona",
           "probability": 89.3,
           "sport": "copadelrey",
-          "start_time": "2026-12-15T20:00:00Z"
+          "start_time": "2026-12-15T20:00:00Z",
+          "result": "0-3",
+          "won": true
         },
         {
-          "away": "Atlético Madrid",
+          "away": "Atl\ufffdtico Madrid",
           "away_prob": 87,
           "confidence": "alta",
           "confidence_score": 87,
           "draw_prob": 10.3,
           "home": "Arosa",
           "home_prob": 7.4,
-          "match": "Arosa vs Atlético Madrid",
+          "match": "Arosa vs Atl\ufffdtico Madrid",
           "odds_decimal": 1.15,
-          "pick": "Atlético Madrid",
+          "pick": "Atl\ufffdtico Madrid",
           "probability": 87,
           "sport": "copadelrey",
-          "start_time": "2026-12-16T20:00:00Z"
+          "start_time": "2026-12-16T20:00:00Z",
+          "result": "0-5",
+          "won": true
         },
         {
           "away": "Villarreal",
@@ -117,7 +121,9 @@
           "pick": "Villarreal",
           "probability": 77.5,
           "sport": "copadelrey",
-          "start_time": "2026-12-15T20:00:00Z"
+          "start_time": "2026-12-15T20:00:00Z",
+          "result": "1-1",
+          "won": false
         }
       ],
       "combined_odds": 1.66,
@@ -125,8 +131,9 @@
       "amount": 100,
       "id": 2,
       "created_at": "2026-12-15T18:43:38.160998+00:00",
-      "status": "pending",
-      "payout": 0
+      "status": "lost",
+      "payout": 0,
+      "resolved_at": "2026-12-31T05:21:29.573983+00:00"
     },
     {
       "id": 3,

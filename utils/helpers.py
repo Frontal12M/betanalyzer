@@ -80,6 +80,17 @@ def check_pick_result(pick_text, home_name, away_name, home_score, away_score):
     if "btts" in pick_lower and ("no" in pick_lower):
         return home_score == 0 or away_score == 0
 
+    # Double Chance: "Team o Empate" — wins if team wins OR draw
+    if "o empate" in pick_lower:
+        dc_team = pick_lower.replace("o empate", "").strip()
+        is_draw = (home_score == away_score)
+        if is_draw:
+            return True
+        if home_score > away_score:
+            return fuzzy_match(dc_team, home_name)
+        else:
+            return fuzzy_match(dc_team, away_name)
+
     # Empate / Draw
     if pick_lower in ("empate", "draw", "x"):
         return home_score == away_score

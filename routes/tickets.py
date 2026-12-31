@@ -26,7 +26,7 @@ def _resolve_pick_score(pick, scores_cache):
             try:
                 resp = requests.get(
                     f"{ODDS_API_BASE}/sports/{SPORTS[sport]}/scores",
-                    params={"apiKey": ODDS_API_KEY, "daysFrom": 3}, timeout=10)
+                    params={"apiKey": ODDS_API_KEY, "daysFrom": 7}, timeout=10)
                 track_api("odds_api")
                 if resp.status_code == 200:
                     scores_data = resp.json()
@@ -50,7 +50,7 @@ def _resolve_pick_score(pick, scores_cache):
                     else:
                         return None
 
-    football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal"}
+    football_leagues = {"laliga", "premier", "seriea", "bundesliga", "ligue1", "ligamx", "champions", "copadelrey", "carabao", "copaitalia", "dfbpokal", "championship", "portugal"}
     is_football = sport in football_leagues or sport.lower() in ("futbol", "football", "") or "w" in away.lower()[-2:] or "w" in home.lower()[-2:]
     if is_football:
         cache_key = f"apifootball_scores_{sport}"
@@ -59,16 +59,19 @@ def _resolve_pick_score(pick, scores_cache):
             try:
                 headers = {"x-apisports-key": FOOTBALL_API_KEY}
                 yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+                day3 = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
+                day7 = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
                 today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
                 league_id = FOOTBALL_LEAGUES.get(sport)
                 # If sport is generic "futbol", try all football leagues
                 if not league_id and sport in ("futbol", "football", ""):
                     all_fix = []
-                    for d in [yesterday, today]:
+                    for d in [yesterday, today, day3, day7]:
                         for lid in FOOTBALL_LEAGUES.values():
+                          for seas in [2026, 2025]:
                             try:
                                 resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
-                                    headers=headers, params={"league": lid, "season": 2026, "date": d}, timeout=10)
+                                    headers=headers, params={"league": lid, "season": seas, "date": d}, timeout=10)
                                 track_api("sports_api")
                                 if resp.status_code == 200:
                                     all_fix.extend(resp.json().get("response", []))
@@ -77,7 +80,7 @@ def _resolve_pick_score(pick, scores_cache):
                 else:
                     all_fix = []
                 if league_id:
-                    for d in [yesterday, today]:
+                    for d in [yesterday, today, day3, day7]:
                         resp = requests.get(f"{FOOTBALL_API_BASE}/fixtures",
                             headers=headers, params={"league": league_id, "season": 2026, "date": d}, timeout=10)
                         track_api("sports_api")
