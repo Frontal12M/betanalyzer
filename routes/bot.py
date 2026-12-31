@@ -282,6 +282,38 @@ def get_bot_brain():
         brain = run_bot_analysis()
         if not brain:
             return jsonify({"error": "No hay suficientes tickets resueltos para analizar"})
+    # Merge learning module data into brain stats
+    try:
+        from routes.learning import _load_learning
+        learning = _load_learning()
+        if learning.get("last_analysis"):
+            if not brain.get("stats"):
+                brain["stats"] = {}
+            brain["stats"]["confidence_calibration"] = learning.get("confidence_calibration", {})
+            brain["stats"]["sport_stats"] = learning.get("sport_stats", {})
+            brain["stats"]["strategy_stats"] = learning.get("strategy_stats", {})
+            # Add blacklist as rules
+            for bl in learning.get("blacklist", []):
+                brain.setdefault("rules", []).append({
+                    "rule": f"EVITAR {bl['team']}",
+                    "reason": f"Hit rate {bl['hit_rate']}% con prediccion {bl['predicted']}% en {bl['sample']} picks",
+                    "impact": "alto"
+                })
+            # Add warning teams
+            for w in learning.get("warnings", []):
+                if w.get("team") not in [bl.get("team") for bl in learning.get("blacklist", [])]:
+                    brain.setdefault("rules", []).append({
+                        "rule": f"LIMITAR {w['team']}",
+                        "reason": f"Prediccion {w['predicted']}% pero real {w['actual']}% (gap {w['gap']}%)",
+                        "impact": "medio"
+                    })
+            # Add patterns
+            for pat in learning.get("patterns", []):
+                brain.setdefault("patterns", []).append(pat)
+            # Add team scores for display
+            brain["stats"]["team_scores"] = learning.get("team_scores", {})
+    except Exception as le:
+        print(f"[Bot brain learning merge error] {le}")
     return jsonify(brain)
 
 
