@@ -100,6 +100,13 @@ def auto_resolve_loop():
                         print("[BetIQ Bot] Patterns updated")
                     except:
                         pass
+                    # === LEARNING: re-analyze after resolving tickets ===
+                    try:
+                        from routes.learning import analyze_all_tickets
+                        analyze_all_tickets()
+                        print("[BetIQ Learning] Analysis updated after resolve")
+                    except:
+                        pass
         except Exception as e:
             print(f"[Auto-resolve error] {e}")
 
@@ -122,11 +129,12 @@ def odds_snapshot_loop():
 if __name__ == "__main__":
     resolver = threading.Thread(target=auto_resolve_loop, daemon=True)
     resolver.start()
-    print("[BetIQ MX v6.0] Auto-resolver iniciado (cada 2 min)")
+    print("[BetIQ MX v7.0] Auto-resolver iniciado (cada 2 min)")
 
     odds_tracker = threading.Thread(target=odds_snapshot_loop, daemon=True)
     odds_tracker.start()
-    print("[BetIQ MX v6.0] Line Movement tracker iniciado (cada 30 min)")
+    print("[BetIQ MX v7.0] Line Movement tracker iniciado (cada 30 min)")
 
-    print("[BetIQ MX v6.0] Modular architecture loaded")
+    print("[BetIQ MX v7.0] Learning module loaded")
+    print("[BetIQ MX v7.0] Modular architecture loaded")
     app.run(host="0.0.0.0", port=PORT, debug=True)
