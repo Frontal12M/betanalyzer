@@ -156,6 +156,9 @@
     <div id="homeTicketAlert" class="home-ticket-alert" style="display:none;"></div>
 
     <!-- Calendar games by league -->
+    <div style="padding:8px 16px;">
+      <input type="text" id="leagueSearchHome" placeholder="Buscar liga o equipo..." oninput="filterLeagues(this.value)" style="width:100%;padding:10px 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;" />
+    </div>
     <div id="calendarLeagues" class="calendar-leagues"></div>
   </div>
 
@@ -281,6 +284,9 @@
           <p class="banner-count" id="bannerCountFutbol"></p>
         </div>
       </div>
+    </div>
+    <div style="padding:8px 16px;">
+      <input type="text" id="leagueSearch" placeholder="Buscar liga o equipo..." oninput="filterLeagues(this.value)" style="width:100%;padding:10px 16px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;outline:none;" />
     </div>
     <div id="futbolLeagues" class="calendar-leagues"></div>
   </div>

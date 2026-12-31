@@ -36,9 +36,11 @@ def get_today_games():
                     "elapsed": status.get("elapsed"), "time": fdate,
                 })
             PRIORITY_LEAGUES = set(FOOTBALL_LEAGUES.values()) | {3, 848, 529, 66, 40, 136, 141, 88, 94, 13, 11}
+            # Display order: top leagues first
+            LEAGUE_ORDER = {39:1, 140:2, 135:3, 78:4, 61:5, 2:6, 307:7, 262:8, 40:9, 94:10, 143:11, 48:12, 137:13, 529:14}
             for lid, ldata in by_league.items():
                 ldata["priority"] = lid in PRIORITY_LEAGUES
-            leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["priority"] else 1, -len(x["games"])))
+            leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["priority"] else 1, LEAGUE_ORDER.get(x.get("id",0), 50), -len(x["games"])))
     except Exception as e:
         print(f"[Calendar error] {e}")
     result = {"date": today, "leagues": leagues_data, "total_games": sum(len(l["games"]) for l in leagues_data)}
@@ -73,9 +75,11 @@ def get_calendar_date(date):
                     "elapsed": status.get("elapsed"), "time": fdate,
                 })
             PRIORITY_LEAGUES = set(FOOTBALL_LEAGUES.values()) | {3, 848, 529, 66, 40, 136, 141, 88, 94, 13, 11}
+            # Display order: top leagues first
+            LEAGUE_ORDER = {39:1, 140:2, 135:3, 78:4, 61:5, 2:6, 307:7, 262:8, 40:9, 94:10, 143:11, 48:12, 137:13, 529:14}
             for lid, ldata in by_league.items():
                 ldata["priority"] = lid in PRIORITY_LEAGUES
-            leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["priority"] else 1, -len(x["games"])))
+            leagues_data = sorted(by_league.values(), key=lambda x: (0 if x["priority"] else 1, LEAGUE_ORDER.get(x.get("id",0), 50), -len(x["games"])))
     except Exception as e:
         print(f"[Calendar error] {e}")
     result = {"date": date, "leagues": leagues_data, "total_games": sum(len(l["games"]) for l in leagues_data)}

@@ -3750,3 +3750,36 @@ async function saveDreamTicket(tk){
   });
   await fetch(API_BASE+"/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({picks:picks,combined_odds:tk.combined_odds,amount:100,strategy:tk.name+" Sonadora"})}).then(function(r){return r.json()}).catch(function(){return null});
 }
+
+// ============ LEAGUE SEARCH FILTER ============
+function filterLeagues(query){
+  query=query.toLowerCase().trim();
+  // Search in both home and futbol views
+  var containers=document.querySelectorAll(".calendar-leagues");
+  containers.forEach(function(container){
+    var leagues=container.querySelectorAll(".cal-league");
+    var otherSection=document.getElementById("otherLeaguesSection");
+    // Show other leagues section when searching
+    if(otherSection && query.length>0){
+      otherSection.style.display="block";
+    }
+    leagues.forEach(function(league){
+      var name=league.querySelector(".cal-league-name");
+      var country=league.querySelector(".cal-league-country");
+      var games=league.querySelectorAll(".cal-game");
+      var leagueName=(name?name.textContent:"").toLowerCase();
+      var countryName=(country?country.textContent:"").toLowerCase();
+      // Check if any team in the league matches
+      var teamMatch=false;
+      games.forEach(function(g){
+        if(g.textContent.toLowerCase().indexOf(query)>=0)teamMatch=true;
+      });
+      if(query===""||leagueName.indexOf(query)>=0||countryName.indexOf(query)>=0||teamMatch){
+        league.style.display="";
+        league.classList.remove("collapsed");
+      }else{
+        league.style.display="none";
+      }
+    });
+  });
+}
