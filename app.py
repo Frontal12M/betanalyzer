@@ -77,6 +77,34 @@ def auto_resolve_loop():
                         if not pick_won:
                             all_won = False
 
+                    # Try stat-based picks (corners, shots, cards) if normal resolution didn't work
+                    if not pick.get("result") and pick.get("pick"):
+                        pick_lower = pick.get("pick", "").lower()
+                        is_stat_pick = any(kw in pick_lower for kw in ["corner", "tiro", "shot", "tarjeta", "card"])
+                        if is_stat_pick:
+                            try:
+                                from utils.helpers import check_stat_pick, get_match_stats_from_api
+                                from config import FOOTBALL_API_KEY
+                                stats_cache_key = f"stats_{pick.get('home','')}_{pick.get('away','')}"
+                                match_stats = scores_cache.get(stats_cache_key)
+                                if match_stats is None:
+                                    match_stats = get_match_stats_from_api(pick.get("home",""), pick.get("away",""), FOOTBALL_API_KEY)
+                                    scores_cache[stats_cache_key] = match_stats or {}
+                                if match_stats:
+                                    stat_won = check_stat_pick(pick.get("pick",""), match_stats)
+                                    if stat_won is not None:
+                                        pick["won"] = stat_won
+                                        pick["result"] = f"stats: {match_stats}"
+                                        if not stat_won:
+                                            all_won = False
+                                    else:
+                                        all_resolved = False
+                                else:
+                                    all_resolved = False
+                            except Exception as se:
+                                print(f"[Stat resolve error] {se}")
+                                all_resolved = False
+
                     if all_resolved and picks:
                         ticket["status"] = "won" if all_won else "lost"
                         if ticket["status"] == "won":

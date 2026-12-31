@@ -2974,8 +2974,8 @@ async function loadLineMovements(sportFilter) {
     html += '<span style="background:var(--surface2);color:var(--text2);font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;">' + data.auto_tickets.length + '</span>';
     html += '</div>';
     html += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:10px;">';
-    var typeColors = {ultra_safe:"#00ff88",safe:"var(--accent)",mix:"var(--blue)",value:"var(--warning)",risk:"var(--danger)",goles:"#ff9f43",under:"#a29bfe"};
-    var typeLabels = {ultra_safe:"100% SEGURO",safe:"SEGURO",mix:"MIX",value:"VALUE",risk:"RIESGO",goles:"GOLES",under:"DEFENSIVO"};
+    var typeColors = {ultra_safe:"#00ff88",safe:"var(--accent)",mix:"var(--blue)",value:"var(--warning)",risk:"var(--danger)",goles:"#ff9f43",under:"#a29bfe",dream:"#e056fd"};
+    var typeLabels = {ultra_safe:"100% SEGURO",safe:"SEGURO",mix:"MIX",value:"VALUE",risk:"RIESGO",goles:"GOLES",under:"DEFENSIVO",dream:"SONADORA"};
     data.auto_tickets.forEach(function(tk) {
       var color = typeColors[tk.type] || "var(--accent)";
       var label = typeLabels[tk.type] || tk.type.toUpperCase();

@@ -117,3 +117,123 @@ def check_pick_result(pick_text, home_name, away_name, home_score, away_score):
         return fuzzy_match(team_name, winner)
 
     return pick_text == winner
+
+
+def check_stat_pick(pick_text, match_stats):
+    """Check if a corners/shots/cards pick won given match statistics.
+    match_stats = {"corners": {"home": 5, "away": 5}, "shots": {...}, "cards": {...}}
+    Returns True/False or None if can't determine."""
+    if not match_stats:
+        return None
+    
+    pl = pick_text.lower().strip()
+    
+    # Corners
+    if "corner" in pl:
+        corners = match_stats.get("corners", {})
+        total_corners = (corners.get("home", 0) or 0) + (corners.get("away", 0) or 0)
+        if "over" in pl:
+            try:
+                line = float(pl.split("over")[1].split("corner")[0].strip())
+                return total_corners > line
+            except:
+                return None
+        if "under" in pl:
+            try:
+                line = float(pl.split("under")[1].split("corner")[0].strip())
+                return total_corners < line
+            except:
+                return None
+    
+    # Shots on target / Tiros
+    if "tiro" in pl or "shot" in pl:
+        shots = match_stats.get("shots_on_target", {})
+        total_shots = (shots.get("home", 0) or 0) + (shots.get("away", 0) or 0)
+        if "over" in pl:
+            try:
+                line = float(''.join(c for c in pl.split("over")[1] if c.isdigit() or c == '.'))
+                return total_shots > line
+            except:
+                return None
+        if "under" in pl:
+            try:
+                line = float(''.join(c for c in pl.split("under")[1] if c.isdigit() or c == '.'))
+                return total_shots < line
+            except:
+                return None
+    
+    # Cards / Tarjetas
+    if "tarjeta" in pl or "card" in pl:
+        cards = match_stats.get("cards", {})
+        total_cards = (cards.get("home", 0) or 0) + (cards.get("away", 0) or 0)
+        if "over" in pl:
+            try:
+                line = float(''.join(c for c in pl.split("over")[1] if c.isdigit() or c == '.'))
+                return total_cards > line
+            except:
+                return None
+        if "under" in pl:
+            try:
+                line = float(''.join(c for c in pl.split("under")[1] if c.isdigit() or c == '.'))
+                return total_cards < line
+            except:
+                return None
+    
+    return None
+
+
+def get_match_stats_from_api(home, away, football_api_key):
+    """Fetch match statistics (corners, shots, cards) from API-Sports."""
+    import requests
+    from datetime import datetime, timezone, timedelta
+    
+    headers = {"x-apisports-key": football_api_key}
+    base = "https://v3.football.api-sports.io"
+    leagues = [39, 40, 94, 61, 140, 135, 78, 2, 143, 48, 137, 529]
+    
+    for days_back in range(0, 8):
+        d = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
+        for lid in leagues:
+            for seas in [2026, 2025]:
+                try:
+                    resp = requests.get(f"{base}/fixtures",
+                        headers=headers, params={"league": lid, "season": seas, "date": d}, timeout=10)
+                    if resp.status_code != 200:
+                        continue
+                    for fix in resp.json().get("response", []):
+                        fh = fix.get("teams", {}).get("home", {}).get("name", "")
+                        fa = fix.get("teams", {}).get("away", {}).get("name", "")
+                        status = fix.get("fixture", {}).get("status", {}).get("short", "")
+                        if status in ("FT", "AET", "PEN") and fuzzy_match(fh, home) and fuzzy_match(fa, away):
+                            fix_id = fix.get("fixture", {}).get("id")
+                            if not fix_id:
+                                continue
+                            # Get statistics
+                            stats_resp = requests.get(f"{base}/fixtures/statistics",
+                                headers=headers, params={"fixture": fix_id}, timeout=10)
+                            if stats_resp.status_code != 200:
+                                continue
+                            stats_data = stats_resp.json().get("response", [])
+                            result = {"corners": {}, "shots_on_target": {}, "cards": {}}
+                            for team_stats in stats_data:
+                                team_name = team_stats.get("team", {}).get("name", "")
+                                side = "home" if fuzzy_match(team_name, fh) else "away"
+                                for stat in team_stats.get("statistics", []):
+                                    stype = stat.get("type", "")
+                                    val = stat.get("value") or 0
+                                    if isinstance(val, str):
+                                        try: val = int(val.replace("%",""))
+                                        except: val = 0
+                                    if "corner" in stype.lower():
+                                        result["corners"][side] = val
+                                    elif "shots on goal" in stype.lower() or "on target" in stype.lower():
+                                        result["shots_on_target"][side] = val
+                                    elif "yellow" in stype.lower():
+                                        result["cards"][side] = result["cards"].get(side, 0) + val
+                                    elif "red" in stype.lower():
+                                        result["cards"][side] = result["cards"].get(side, 0) + val
+                            return result
+                except:
+                    continue
+    return None
+

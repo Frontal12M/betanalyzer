@@ -914,10 +914,61 @@ def _build_auto_tickets(movements):
         if t:
             tickets.append(t)
 
+        # --- TICKET 7: SOÑADORA (10 picks: goles + corners + tarjetas — high risk/high reward) ---
+        if is_futbol and len(scored) >= 3:
+            dream_picks = []
+            for s in scored[:6]:
+                # Get stats estimates for this match
+                try:
+                    stats = _get_football_stats(s["home"], s["away"], sport)
+                except:
+                    stats = None
+
+                if stats:
+                    total_avg = stats.get("goals_expected", 2.5)
+                    corners_est = round(total_avg * 4.2, 1)
+                    cards_est = round(total_avg * 1.6, 1)
+                else:
+                    total_avg = 2.5
+                    corners_est = 10.0
+                    cards_est = 4.0
+
+                # Pick 1: Goals (Over/Under based on expected)
+                if total_avg >= 2.8 and len(dream_picks) < 10:
+                    over_line = 2.5
+                    over_odds = s.get("total_over_odds", 1.9)
+                    dream_picks.append(make_pick(s, f"Over {over_line}", over_odds, f"Goles esperados: {total_avg}"))
+                elif total_avg < 2.2 and len(dream_picks) < 10:
+                    under_line = 2.5
+                    under_odds = s.get("total_under_odds", 1.9)
+                    dream_picks.append(make_pick(s, f"Under {under_line}", under_odds, f"Goles esperados: {total_avg}"))
+
+                # Pick 2: Corners
+                if corners_est >= 10 and len(dream_picks) < 10:
+                    corner_line = 9.5
+                    corner_odds = round(1 + (100 - min(corners_est * 7, 85)) / 100 * 1.5, 2)
+                    dream_picks.append(make_pick(s, f"Over {corner_line} Corners", max(corner_odds, 1.15), f"Corners estimados: {corners_est}"))
+                elif corners_est < 9 and len(dream_picks) < 10:
+                    corner_line = 9.5
+                    corner_odds = round(1 + (corners_est * 5) / 100 * 1.5, 2)
+                    dream_picks.append(make_pick(s, f"Under {corner_line} Corners", max(corner_odds, 1.15), f"Corners estimados: {corners_est}"))
+
+                # Pick 3: Cards
+                if cards_est >= 4.5 and len(dream_picks) < 10:
+                    card_line = 3.5
+                    card_odds = round(1 + (100 - min(cards_est * 15, 80)) / 100 * 1.3, 2)
+                    dream_picks.append(make_pick(s, f"Over {card_line} Tarjetas", max(card_odds, 1.15), f"Tarjetas estimadas: {cards_est}"))
+
+            if len(dream_picks) >= 4:
+                t = make_ticket("Sonadora", sport, "dream",
+                    f"ALTO RIESGO — Goles + Corners + Tarjetas de {label} — hasta 10 patas", dream_picks[:10])
+                if t:
+                    tickets.append(t)
+
     # Sort: futbol first, then by type
     sport_order = ["premier","laliga","champions","copadelrey","ligamx","bundesliga",
                    "seriea","ligue1","nba","nfl","nhl"]
-    type_order = ["ultra_safe","safe","mix","goles","under","risk"]
+    type_order = ["ultra_safe","safe","mix","goles","under","risk","dream"]
     tickets.sort(key=lambda t: (
         sport_order.index(t["sport"]) if t["sport"] in sport_order else 99,
         type_order.index(t["type"]) if t["type"] in type_order else 99
