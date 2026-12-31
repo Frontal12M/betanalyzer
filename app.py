@@ -179,6 +179,38 @@ def auto_generate_loop():
                             print("[Auto-gen] Learning updated")
                         except:
                             pass
+                        # Generate auto tickets and send 100% Seguro via Telegram
+                        try:
+                            from routes.line_movement import take_snapshot
+                            # Take snapshot for all sports to get fresh data
+                            with app.test_request_context():
+                                take_snapshot()
+                            
+                            # Get auto tickets
+                            from routes.line_movement import load_odds_history
+                            import requests as req
+                            with app.test_client() as client:
+                                resp = client.get("/api/line-movement/auto-tickets")
+                                if resp.status_code == 200:
+                                    tickets_data = resp.get_json()
+                                    safe_tickets = [t for t in tickets_data.get("tickets", []) 
+                                                   if t.get("type") in ("ultra_safe", "safe")]
+                                    if safe_tickets:
+                                        from routes.bot import telegram_broadcast
+                                        for tk in safe_tickets[:3]:  # max 3 tickets
+                                            picks_text = ""
+                                            for p in tk.get("picks", []):
+                                                picks_text += f"  {p.get('pick','')} @ {p.get('odds','')}\n  {p.get('game','')}\n\n"
+                                            msg = (
+                                                f"🎯 <b>{tk.get('name','Ticket')} [{tk.get('type','').upper()}]</b>\n\n"
+                                                f"{picks_text}"
+                                                f"💰 Momio combinado: <b>@ {tk.get('combined_odds','')}</b>\n"
+                                                f"📊 $100 → <b>${round(100 * tk.get('combined_odds', 1))}</b>"
+                                            )
+                                            telegram_broadcast(msg)
+                                        print(f"[Auto-gen] Sent {len(safe_tickets[:3])} safe tickets via Telegram")
+                        except Exception as tge:
+                            print(f"[Auto-gen Telegram error] {tge}")
                         print("[Auto-gen] Daily auto-generate complete")
         except Exception as e:
             print(f"[Auto-gen error] {e}")
