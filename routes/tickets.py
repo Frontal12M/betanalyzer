@@ -458,6 +458,22 @@ def auto_generate_tickets():
                          f"Prob combinada: {combined_prob}%.",
         })
 
+    # === LEARNING: Filter blacklisted teams and adjust probabilities ===
+    try:
+        from routes.learning import is_blacklisted, get_calibrated_confidence
+        filtered = []
+        for m in analyzed:
+            # Check if either team is blacklisted
+            if is_blacklisted(m["home"]) or is_blacklisted(m["away"]):
+                print(f"[Learning] Skipping {m['match']} — blacklisted team")
+                continue
+            # Calibrate confidence based on historical accuracy
+            m["combined_prob"] = round(get_calibrated_confidence(m["combined_prob"]), 1)
+            filtered.append(m)
+        analyzed = filtered
+    except Exception as le:
+        print(f"[Learning filter auto-gen error] {le}")
+
     analyzed.sort(key=lambda x: x["combined_prob"], reverse=True)
     strong_picks = [m for m in analyzed if m["combined_prob"] >= 50]
 

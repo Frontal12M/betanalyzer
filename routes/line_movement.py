@@ -683,17 +683,44 @@ def _build_auto_tickets(movements):
                 else:
                     s["bad_form"] = False
 
+        # === LEARNING: Filter out blacklisted teams ===
+        try:
+            from routes.learning import is_blacklisted, get_team_adjustment
+            before = len(scored)
+            scored = [s for s in scored if not is_blacklisted(s["fav_pick"].replace(" ML",""))]
+            filtered = before - len(scored)
+            if filtered > 0:
+                print(f"[Learning] Filtered {filtered} blacklisted teams from {sport}")
+            # Adjust probabilities based on historical performance
+            for s in scored:
+                team = s["fav_pick"].replace(" ML","")
+                adj = get_team_adjustment(team)
+                if adj != 1.0 and s.get("fav_prob"):
+                    original = s["fav_prob"]
+                    s["fav_prob"] = round(s["fav_prob"] * adj, 1)
+                    s["fav_prob"] = max(10, min(99, s["fav_prob"]))
+                    if abs(original - s["fav_prob"]) > 5:
+                        print(f"[Learning] {team}: {original}% -> {s['fav_prob']}% (adj={adj})")
+        except Exception as le:
+            print(f"[Learning filter error] {le}")
+
         # Sort by favorite probability (strongest first)
         scored.sort(key=lambda x: x["fav_prob"], reverse=True)
 
         def make_pick(s, pick, odds, extra=""):
+            prob = round(1 / odds * 100, 1) if odds and odds > 0 else 0
             return {
                 "pick": pick,
                 "game": f"{s['home']} vs {s['away']}",
+                "match": f"{s['home']} vs {s['away']}",
                 "odds": round(odds, 3) if odds else 0,
-                "prob": round(1 / odds * 100, 1) if odds and odds > 0 else 0,
+                "odds_decimal": round(odds, 3) if odds else 0,
+                "prob": prob,
+                "probability": prob,
+                "confidence_score": prob,
                 "home": s["home"],
                 "away": s["away"],
+                "sport": sport,
                 "start_time": s["commence_time"],
                 "extra": extra
             }
