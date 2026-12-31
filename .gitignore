@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 venv/
 .DS_Store
+# Data files — only live on AWS, never tracked by git
+tickets.json
+picks_history.json
 odds_history.json
 learning_data.json
 bot_brain.json
