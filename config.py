@@ -13,7 +13,10 @@ FOOTBALL_API_BASE = "https://v3.football.api-sports.io"
 
 FOOTBALL_LEAGUES = {
     "laliga": 140, "premier": 39, "seriea": 135,
-    "bundesliga": 78, "ligue1": 61, "ligamx": 262, "champions": 2, "copadelrey": 143, "carabao": 48, "copaitalia": 137, "dfbpokal": 529,
+    "bundesliga": 78, "ligue1": 61, "ligamx": 262,
+    "champions": 2, "copadelrey": 143, "carabao": 48,
+    "copaitalia": 137, "dfbpokal": 529,
+    "championship": 40, "portugal": 94,
 }
 
 # Cache TTL (optimizado para estirar planes gratis)

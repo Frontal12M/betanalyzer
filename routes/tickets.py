@@ -320,16 +320,19 @@ def auto_generate_tickets():
     tomorrow = (now + timedelta(days=1)).strftime("%Y-%m-%d")
     data = load_tickets()
 
+    # ONLY leagues we can resolve scores for (match FOOTBALL_LEAGUES in config.py)
     top_leagues = {
         "La Liga": 140, "Premier League": 39, "Serie A": 135,
         "Bundesliga": 78, "Ligue 1": 61, "Liga MX": 262,
         "Copa del Rey": 143, "Copa Italia": 137, "Carabao Cup": 48,
-        "DFB Pokal": 529, "Coupe de France": 66,
-        "Champions League": 2, "Europa League": 3, "Conference League": 848,
-        "Championship": 40, "Serie B": 136, "La Liga 2": 141,
-        "Eredivisie": 88, "Primeira Liga": 94, "Jupiler Pro": 144,
-        "Libertadores": 13, "Copa Sudamericana": 11,
+        "DFB Pokal": 529,
+        "Champions League": 2,
+        "Championship": 40, "Primeira Liga": 94,
     }
+    # Map league_id -> sport key for resolver
+    league_to_sport = {140:"laliga", 39:"premier", 135:"seriea", 78:"bundesliga",
+        61:"ligue1", 262:"ligamx", 143:"copadelrey", 137:"copaitalia", 48:"carabao",
+        529:"dfbpokal", 2:"champions", 40:"championship", 94:"portugal"}
 
     all_fixtures = []
     for league_name, league_id in top_leagues.items():
@@ -452,6 +455,7 @@ def auto_generate_tickets():
             "h_conc_avg": round(h_conc_avg, 2), "a_conc_avg": round(a_conc_avg, 2),
             "risk": risk, "risk_color": risk_color, "risk_label": risk_label,
             "est_odds": est_odds,
+            "league_id": fix.get("league",{}).get("id", 0),
             "reasoning": f"Goles esperados: {round(total_expected,1)} ({round(h_avg,1)}+{round(a_avg,1)}). "
                          f"Over 2.5 en {over25_pct}% de partidos recientes. "
                          f"{'H2H: ' + str(h2h_over25) + '/' + str(h2h_total) + ' Over 2.5 (' + str(h2h_over25_pct) + '%). ' if h2h_total > 0 else ''}"
@@ -484,7 +488,7 @@ def auto_generate_tickets():
         pick_data = {
             "pick": f"Over 2.5 - {best['match']}",
             "match": best["match"], "home": best["home"], "away": best["away"],
-            "sport": "futbol", "odds_decimal": best["est_odds"],
+            "sport": league_to_sport.get(best.get("league_id", 0), "futbol"), "odds_decimal": best["est_odds"],
             "confidence_score": best["combined_prob"], "confidence": best["risk_label"],
             "start_time": best["time"], "category": "goles",
             "probability": best["combined_prob"], "risk": best["risk"],
@@ -518,7 +522,7 @@ def auto_generate_tickets():
             picks_data.append({
                 "pick": f"Over 2.5 - {best['match']}",
                 "match": best["match"], "home": best["home"], "away": best["away"],
-                "sport": "futbol", "odds_decimal": best["est_odds"],
+                "sport": league_to_sport.get(best.get("league_id", 0), "futbol"), "odds_decimal": best["est_odds"],
                 "confidence_score": best["combined_prob"], "confidence": best["risk_label"],
                 "start_time": best["time"], "category": "goles",
                 "probability": best["combined_prob"], "risk": best["risk"],
@@ -657,7 +661,7 @@ def auto_generate_league_tickets():
             goles_picks.append({
                 "pick": f"Over 2.5 - {m['match']}",
                 "match": m["match"], "home": m["home"], "away": m["away"],
-                "sport": "futbol", "odds_decimal": round(1 + (100 - m["over25_pct"]) / 100 * 2, 2),
+                "sport": league_to_sport.get(league_id, "futbol"), "odds_decimal": round(1 + (100 - m["over25_pct"]) / 100 * 2, 2),
                 "confidence_score": m["over25_pct"], "confidence": "alta" if m["over25_pct"] >= 75 else "media",
                 "start_time": m["time"], "category": "goles",
                 "detail": f"Expected {m['total_expected']} goles ({m['h_avg']} + {m['a_avg']}), Over 2.5 en {m['over25_pct']}% de partidos",
