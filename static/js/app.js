@@ -80,6 +80,7 @@ function switchView(view){
   else if(view==="player-props")loadPropsEvents("nba");
   else if(view==="full-ticket"){/* search ready */}
   else if(view==="usage")loadUsage();
+  else if(view==="dream-tickets"){loadDreamTickets();}
   // Close mobile sidebar
   document.getElementById("sidebar").classList.remove("open");
   document.getElementById("sidebarOverlay").classList.remove("open");
@@ -3683,4 +3684,69 @@ async function showGameLineHistory(gameKey) {
   h += '</div></div>';
   overlay.innerHTML = h;
   document.body.style.overflow = "hidden";
+}
+
+// ============ SONADORA TICKETS ============
+async function loadDreamTickets(){
+  var el=document.getElementById("dreamContent");
+  if(!el)return;
+  el.innerHTML='<div class="loading"><div class="spinner"></div><p style="color:var(--text2);margin-top:12px;">Generando Sonadoras...</p></div>';
+
+  // First take a snapshot to get fresh data
+  await fetch(API_BASE+"/api/line-movement/snapshot",{method:"POST"}).catch(function(){});
+
+  // Then generate auto tickets
+  var data=await api("/api/line-movement/auto-tickets");
+  if(!data||!data.tickets){
+    el.innerHTML='<p style="color:var(--text2);text-align:center;padding:40px;">No se pudieron generar tickets. Intenta tomar un snapshot primero.</p>';
+    return;
+  }
+
+  // Filter only dream tickets
+  var dreams=data.tickets.filter(function(t){return t.type==="dream"});
+
+  if(!dreams.length){
+    el.innerHTML='<p style="color:var(--text2);text-align:center;padding:40px;">No hay suficientes datos de estadisticas para generar Sonadoras hoy. Se necesitan partidos de futbol con datos de corners/tarjetas.</p>';
+    return;
+  }
+
+  var html='';
+  dreams.forEach(function(tk){
+    var gradient='linear-gradient(135deg,rgba(224,86,253,0.1),rgba(243,156,18,0.1))';
+    html+='<div style="margin:0 24px 20px;background:'+gradient+';border:2px solid #e056fd;border-radius:16px;overflow:hidden;">';
+    html+='<div style="padding:16px 20px;border-bottom:1px solid rgba(224,86,253,0.3);display:flex;justify-content:space-between;align-items:center;">';
+    html+='<div><div style="font-weight:800;font-size:16px;color:#e056fd;">'+tk.name+'</div>';
+    html+='<div style="font-size:12px;color:var(--text2);margin-top:2px;">'+tk.desc+'</div></div>';
+    html+='<span style="background:linear-gradient(135deg,#e056fd,#f39c12);color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:800;">SONADORA</span>';
+    html+='</div>';
+
+    tk.picks.forEach(function(p){
+      var icon=p.pick.toLowerCase().includes("corner")?"⛳":p.pick.toLowerCase().includes("tarjeta")?"🟨":p.pick.toLowerCase().includes("over")?"⚽":"🛡️";
+      html+='<div style="padding:10px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">';
+      html+='<div><div style="font-weight:700;font-size:14px;">'+icon+' '+p.pick+'</div>';
+      html+='<div style="font-size:11px;color:var(--text2);">'+p.game+' · '+(p.extra||"")+'</div></div>';
+      html+='<span style="font-family:var(--mono);font-weight:800;color:#e056fd;">@ '+(p.odds||"-")+'</span>';
+      html+='</div>';
+    });
+
+    html+='<div style="padding:14px 20px;display:flex;justify-content:space-between;align-items:center;background:rgba(224,86,253,0.05);">';
+    html+='<div><span style="font-size:12px;color:var(--text2);">Momio combinado</span>';
+    html+='<div style="font-family:var(--mono);font-weight:900;font-size:20px;color:#e056fd;">@ '+tk.combined_odds+'</div></div>';
+    html+='<div style="text-align:right;"><span style="font-size:12px;color:var(--text2);">$100 →</span>';
+    html+='<div style="font-family:var(--mono);font-weight:900;font-size:20px;color:#f39c12;">$'+Math.round(100*tk.combined_odds)+'</div></div>';
+    html+='</div>';
+
+    html+='<div style="padding:12px 20px;">';
+    html+='<button onclick="saveDreamTicket('+JSON.stringify(tk).replace(/"/g,"&quot;")+');this.textContent=\'Guardado!\';this.disabled=true;" style="width:100%;padding:12px;background:linear-gradient(135deg,#e056fd,#f39c12);color:#fff;border:none;border-radius:10px;font-weight:800;font-size:14px;cursor:pointer;">💫 Guardar Sonadora</button>';
+    html+='</div></div>';
+  });
+
+  el.innerHTML=html;
+}
+
+async function saveDreamTicket(tk){
+  var picks=tk.picks.map(function(p){
+    return{pick:p.pick,match:p.game,home:p.home,away:p.away,sport:p.sport||"futbol",odds_decimal:p.odds,confidence_score:p.prob||50,start_time:p.start_time};
+  });
+  await fetch(API_BASE+"/api/tickets/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({picks:picks,combined_odds:tk.combined_odds,amount:100,strategy:tk.name+" Sonadora"})}).then(function(r){return r.json()}).catch(function(){return null});
 }
