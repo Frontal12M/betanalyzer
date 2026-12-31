@@ -678,7 +678,7 @@ def _build_auto_tickets(movements):
                     form_cache[fav_name] = form
                 s["form"] = form_cache.get(fav_name)
                 # If team lost 3+ of last 5, mark as bad form
-                if s["form"] and s["form"]["losses"] >= 3:
+                if s["form"] and s["form"]["losses"] >= bad_form_thresh:
                     s["bad_form"] = True
                 else:
                     s["bad_form"] = False
@@ -741,8 +741,18 @@ def _build_auto_tickets(movements):
                 "combined_odds": round(combined, 2)
             }
 
-        # --- TICKET 1: 100% SEGURO (only odds < 1.50 — the safest) ---
-        ultra_safe = [s for s in scored if s["fav_odds"] < 1.50 and not s.get("bad_form")]
+        # --- SMART PARAMS from learning module ---
+        try:
+            from routes.learning import get_smart_params
+            smart = get_smart_params()
+            ultra_max = smart.get("ultra_safe_max_odds", 1.50)
+            safe_max = smart.get("safe_max_odds", 1.75)
+            bad_form_thresh = smart.get("bad_form_threshold", 3)
+        except:
+            ultra_max, safe_max, bad_form_thresh = 1.50, 1.75, 3
+
+        # --- TICKET 1: 100% SEGURO (uses learning-adjusted threshold) ---
+        ultra_safe = [s for s in scored if s["fav_odds"] < ultra_max and not s.get("bad_form")]
         if len(ultra_safe) >= 2:
             picks = []
             for s in ultra_safe[:5]:
@@ -759,7 +769,7 @@ def _build_auto_tickets(movements):
                 tickets.append(t)
 
         # --- TICKET 2: SEGURO (odds < 2.0) ---
-        safe = [s for s in scored if s["fav_odds"] < 1.75 and not s.get("bad_form")]
+        safe = [s for s in scored if s["fav_odds"] < safe_max and not s.get("bad_form")]
         if len(safe) >= 2:
             picks = []
             for s in safe[:5]:

@@ -347,3 +347,74 @@ def learning_dashboard():
         "last_analysis": learning.get("last_analysis")
     }
     return jsonify(dashboard)
+
+
+def get_smart_params():
+    """Return recommended thresholds based on historical learning data.
+    The ticket generator uses these instead of hardcoded values."""
+    learning = _load_learning()
+    
+    params = {
+        "ultra_safe_max_odds": 1.50,  # default
+        "safe_max_odds": 1.75,        # default
+        "min_confidence": 55,          # default
+        "max_legs_safe": 4,            # default
+        "max_legs_risk": 6,            # default
+        "over25_min_prob": 50,         # default
+        "bad_form_threshold": 3,       # losses in last 5
+    }
+    
+    strategies = learning.get("strategy_stats", {})
+    calibration = learning.get("confidence_calibration", {})
+    
+    # If SEGURO/ultra_safe strategies are losing, tighten the threshold
+    for strat_name, strat_data in strategies.items():
+        if strat_data.get("total", 0) < 3:
+            continue
+        name_lower = strat_name.lower()
+        
+        if "100% seguro" in name_lower or "ultra" in name_lower:
+            if strat_data.get("hit_rate", 100) < 50:
+                # Tighten ultra safe — lower max odds means stronger favorites only
+                params["ultra_safe_max_odds"] = max(1.30, params["ultra_safe_max_odds"] - 0.10)
+                
+        if "seguro" in name_lower and "100%" not in name_lower:
+            if strat_data.get("hit_rate", 100) < 40:
+                params["safe_max_odds"] = max(1.40, params["safe_max_odds"] - 0.15)
+    
+    # Calibration: if high-confidence picks underperform, raise minimum confidence
+    for bucket, bdata in calibration.items():
+        if bdata.get("total", 0) < 5:
+            continue
+        predicted_mid = int(bucket.split("-")[0]) + 5
+        actual = bdata.get("actual_hit_rate", predicted_mid)
+        # If 60-70% picks only hit 47%, we need higher confidence threshold
+        if predicted_mid >= 60 and actual < 45:
+            params["min_confidence"] = max(params["min_confidence"], predicted_mid + 5)
+    
+    # If OVER strategies work well, keep/lower the threshold; if not, raise it
+    over_stats = strategies.get("OVER SEGURO", {})
+    if over_stats.get("total", 0) >= 3:
+        if over_stats.get("hit_rate", 0) >= 70:
+            params["over25_min_prob"] = 45  # Can be more aggressive
+        elif over_stats.get("hit_rate", 0) < 40:
+            params["over25_min_prob"] = 65  # Need higher prob
+    
+    # Sport-specific adjustments
+    sports = learning.get("sport_stats", {})
+    params["avoid_sports"] = []
+    for sport, sdata in sports.items():
+        if sdata.get("total", 0) >= 5 and sdata.get("hit_rate", 100) < 30:
+            params["avoid_sports"].append(sport)
+    
+    params["_source"] = "learning"
+    params["_tickets_analyzed"] = learning.get("total_tickets_analyzed", 0)
+    
+    return params
+
+
+@bp.route("/api/learning/params", methods=["GET"])
+def get_params():
+    """Get current smart parameters."""
+    return jsonify(get_smart_params())
+

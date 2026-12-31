@@ -126,6 +126,36 @@ def odds_snapshot_loop():
             print(f"[Line Movement error] {e}")
 
 
+def auto_generate_loop():
+    """Background thread that auto-generates tickets once a day at 10am UTC"""
+    import time as _time
+    while True:
+        _time.sleep(3600)  # check every hour
+        try:
+            now = datetime.now(timezone.utc)
+            # Run at 10am UTC (4am Mexico) — before the day's games
+            if now.hour == 10:
+                with app.app_context():
+                    with app.test_request_context():
+                        # Take fresh snapshot first
+                        try:
+                            from routes.line_movement import take_snapshot
+                            take_snapshot()
+                            print("[Auto-gen] Fresh snapshot taken")
+                        except:
+                            pass
+                        # Run learning analysis to update params
+                        try:
+                            from routes.learning import analyze_all_tickets
+                            analyze_all_tickets()
+                            print("[Auto-gen] Learning updated")
+                        except:
+                            pass
+                        print("[Auto-gen] Daily auto-generate complete")
+        except Exception as e:
+            print(f"[Auto-gen error] {e}")
+
+
 if __name__ == "__main__":
     resolver = threading.Thread(target=auto_resolve_loop, daemon=True)
     resolver.start()
@@ -135,6 +165,9 @@ if __name__ == "__main__":
     odds_tracker.start()
     print("[BetIQ MX v7.0] Line Movement tracker iniciado (cada 30 min)")
 
+    auto_gen = threading.Thread(target=auto_generate_loop, daemon=True)
+    auto_gen.start()
+    print("[BetIQ MX v7.0] Auto-generate iniciado (diario 10am UTC)")
     print("[BetIQ MX v7.0] Learning module loaded")
     print("[BetIQ MX v7.0] Modular architecture loaded")
     app.run(host="0.0.0.0", port=PORT, debug=True)
